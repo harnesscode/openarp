@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { backupsCollection } from './collections/backups';
 import { backupAction } from './actions/backup';
 import { restoreAction } from './actions/restore';

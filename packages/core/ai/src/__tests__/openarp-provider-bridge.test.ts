@@ -1,18 +1,18 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { LLMManager } from '../llm/manager';
 import { MockLLMProvider } from '../llm/providers/mock';
-import { FormAiLanguageModelBridge, createFormAiLanguageModelProvider } from '../llm/formai-provider-bridge';
+import { OpenArpLanguageModelBridge, createOpenArpLanguageModelProvider } from '../llm/openarp-provider-bridge';
 
-describe('FormAiLanguageModelBridge', () => {
+describe('OpenArpLanguageModelBridge', () => {
   let manager: LLMManager;
   let mock: MockLLMProvider;
-  let bridge: FormAiLanguageModelBridge;
+  let bridge: OpenArpLanguageModelBridge;
 
   beforeEach(() => {
     manager = new LLMManager();
     mock = new MockLLMProvider();
     manager.registerProvider(mock);
-    bridge = new FormAiLanguageModelBridge(manager, 'mock-model', 'formai-gateway', {
+    bridge = new OpenArpLanguageModelBridge(manager, 'mock-model', 'openarp-gateway', {
       tenantId: 'tenant_1',
       orgId: 'org_1',
     });
@@ -22,12 +22,12 @@ describe('FormAiLanguageModelBridge', () => {
     expect(bridge.specificationVersion).toBe('v1');
     expect(bridge.defaultObjectGenerationMode).toBe('json');
     expect(bridge.modelId).toBe('mock-model');
-    expect(bridge.provider).toBe('formai-gateway');
+    expect(bridge.provider).toBe('openarp-gateway');
   });
 
   it('performs doGenerate with simple text prompt', async () => {
     mock.setResponses([
-      { role: 'assistant', content: 'Hello from FormAI' },
+      { role: 'assistant', content: 'Hello from OpenARP' },
     ]);
 
     const result = await bridge.doGenerate({
@@ -37,7 +37,7 @@ describe('FormAiLanguageModelBridge', () => {
       temperature: 0.7,
     });
 
-    expect(result.text).toBe('Hello from FormAI');
+    expect(result.text).toBe('Hello from OpenARP');
     expect(result.finishReason).toBe('stop');
     expect(result.rawCall.rawSettings.model).toBe('mock-model');
   });
@@ -106,8 +106,8 @@ describe('FormAiLanguageModelBridge', () => {
     expect(finishPart.finishReason).toBe('stop');
   });
 
-  it('supports createFormAiLanguageModelProvider factory', () => {
-    const providerFactory = createFormAiLanguageModelProvider(manager, {
+  it('supports createOpenArpLanguageModelProvider factory', () => {
+    const providerFactory = createOpenArpLanguageModelProvider(manager, {
       tenantId: 'tenant_test',
     });
 

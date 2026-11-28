@@ -1,4 +1,4 @@
-import { ISchema } from '@formai/shared';
+import { ISchema } from '@openarp/shared';
 
 export interface SchemaPersistence {
   save(uid: string, schema: ISchema): Promise<void>;

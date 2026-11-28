@@ -1,4 +1,4 @@
-import type { AIDataScope, ToolPermissionLevel } from '@formai/shared';
+import type { AIDataScope, ToolPermissionLevel } from '@openarp/shared';
 
 export interface AIPermissionConfig {
   // Per-role AI permissions

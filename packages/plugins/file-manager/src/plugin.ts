@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { attachmentsCollection } from './collections/attachments';
 import { StorageEngine } from './storage/base';
 import { LocalStorageEngine, LocalStorageOptions } from './storage/local';

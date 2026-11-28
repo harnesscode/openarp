@@ -40,7 +40,7 @@ describe('A2UIEngine Domain Blocks & Blueprint Inference', () => {
     (engine as any).executePrompt = mockExecutor;
 
     const components = await engine.generatePage({
-      prompt: '新能源设备现场录像与故障检修工单系统',
+      prompt: 'Clean energy facility on-site video inspection and maintenance work order system',
       collection: 'maintenance_tickets',
       fields: ['title', 'status', 'priority'],
       mode: 'create',
@@ -78,7 +78,7 @@ describe('A2UIEngine Domain Blocks & Blueprint Inference', () => {
     (engine as any).executePrompt = mockExecutor;
 
     await engine.generatePage({
-      prompt: '厂区巡检现场录像与故障排障记录',
+      prompt: 'Plant facility inspection video recording and troubleshooting records',
       collection: 'inspection_records',
       mode: 'create',
     });

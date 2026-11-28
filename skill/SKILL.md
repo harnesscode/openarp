@@ -1,13 +1,13 @@
 ---
-name: formai-custom-skill-template
+name: openarp-custom-skill-template
 description: >-
-  Standard template and guideline for creating custom AI skills in the FormAI project.
-  Adapts the general structure to FormAI's TS Monorepo, Schema Engine, and A2X context.
+  Standard template and guideline for creating custom AI skills in the OpenARP project.
+  Adapts the general structure to OpenARP's TS Monorepo, Schema Engine, and A2X context.
 ---
 
-# FormAI Custom Skill Guideline
+# OpenARP Custom Skill Guideline
 
-This document defines the standard folder structure and development guidelines for custom AI skills within the FormAI platform.
+This document defines the standard folder structure and development guidelines for custom AI skills within the OpenARP platform.
 
 ## Skill Folder Structure
 
@@ -37,7 +37,7 @@ skill/
 ### 2. `references/` (Specs & Standards)
 *   Keep detailed API specs here to avoid bloat in `SKILL.md`.
 *   Document Security & ACL rules (table-level / field-level filters).
-*   Add coding standards specific to the target packages (e.g. `@formai/database` vs `@formai/resourcer`).
+*   Add coding standards specific to the target packages (e.g. `@openarp/database` vs `@openarp/resourcer`).
 
 ### 3. `scripts/` (Executables)
 *   Prefer **TypeScript** scripts run via `tsx` or TS runners within the `pnpm workspace` instead of raw Python or Bash.
@@ -45,7 +45,7 @@ skill/
 
 ### 4. `examples/` (Data Templates)
 *   **collections/**: JSON files showcasing schema database tables (Collections).
-*   **ui-schemas/**: JSON files demonstrating component schemas compatible with `@formai/schema-engine`.
+*   **ui-schemas/**: JSON files demonstrating component schemas compatible with `@openarp/schema-engine`.
 *   **tests/**: Test cases written using the **Vitest** verification framework.
 
 ### 5. `assets/` (Boilerplate Templates)

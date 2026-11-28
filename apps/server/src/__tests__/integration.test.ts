@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { Application } from '@formai/server';
+import { Application } from '@openarp/server';
 
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 // Prevent real DB connections during integration tests
-vi.mock('@formai/database', () => {
+vi.mock('@openarp/database', () => {
   const mockRepo = {
     count: vi.fn().mockResolvedValue(1),
     create: vi.fn().mockResolvedValue({ id: 1 }),

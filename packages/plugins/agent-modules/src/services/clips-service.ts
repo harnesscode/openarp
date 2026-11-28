@@ -1,4 +1,4 @@
-import { LLMManager } from '@formai/ai';
+import { LLMManager } from '@openarp/ai';
 
 export interface ClipChapter {
   title: string;
@@ -157,7 +157,7 @@ Return a valid JSON array of objects with fields:
 - "timestamp": seconds into the video where this was discussed (or 0)
 Do NOT include markdown formatting, return pure JSON only.`;
 
-        const res = await this.llmManager.chat(prompt, { temperature: 0.1 });
+        const res = await this.llmManager.chat([{ role: 'user', content: prompt }], { temperature: 0.1 });
         const cleanContent = res.content.replace(/^```json/m, '').replace(/```$/m, '').trim();
         const parsed = JSON.parse(cleanContent);
         if (Array.isArray(parsed)) {
@@ -185,7 +185,7 @@ Do NOT include markdown formatting, return pure JSON only.`;
   }
 
   /**
-   * Convert extracted action items directly into FormAI collection records (e.g. maintenance_tickets)
+   * Convert extracted action items directly into OpenARP collection records (e.g. maintenance_tickets)
    */
   async convertActionItemsToRecords(
     clipId: string,
@@ -246,7 +246,7 @@ Do NOT include markdown formatting, return pure JSON only.`;
 
   private heuristicExtractActionItems(clipId: string, transcript: ClipTranscriptSegment[]): ClipActionItem[] {
     const items: ClipActionItem[] = [];
-    const actionKeywords = ['需', '需要', '安排', '待办', '排查', '处理', '修复', 'need', 'must', 'should', 'fix', 'assign', 'action item'];
+    const actionKeywords = ['need', 'must', 'should', 'fix', 'assign', 'action item', 'todo', 'urgent', 'resolve', 'schedule'];
 
     let count = 1;
     for (const seg of transcript) {
@@ -256,7 +256,7 @@ Do NOT include markdown formatting, return pure JSON only.`;
           id: `action_${clipId}_${count++}`,
           title: seg.text.slice(0, 60),
           description: seg.text,
-          priority: lower.includes('urgent') || lower.includes('紧急') ? 'urgent' : 'medium',
+          priority: lower.includes('urgent') || lower.includes('critical') ? 'urgent' : 'medium',
           timestamp: seg.startTime,
         });
       }

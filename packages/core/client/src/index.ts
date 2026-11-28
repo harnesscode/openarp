@@ -50,7 +50,7 @@ export {
   evaluateReaction,
   evaluateReactions,
   MemorySchemaPersistence,
-} from '@formai/schema-engine';
+} from '@openarp/schema-engine';
 export type {
   SchemaRendererProps,
   A2UIComponent,
@@ -58,4 +58,4 @@ export type {
   ComponentRegistration,
   DesignableContextValue,
   SchemaPersistence,
-} from '@formai/schema-engine';
+} from '@openarp/schema-engine';

@@ -56,7 +56,7 @@ export const PageBlueprintZod = z.object({
   ).describe('List of blocks composing the page, in order of vertical layout'),
 });
 
-export const UI_SYSTEM_PROMPT = `You are an expert UI component layout generator for the FormAI platform.
+export const UI_SYSTEM_PROMPT = `You are an expert UI component layout generator for the OpenARP platform.
 You generate flat A2UI component lists. Each component is represented as an object:
 - id: unique string identifier (e.g., 'page-root', 'layout-grid', 'kpi-sales')
 - type: component type name (must be from available components list)
@@ -105,7 +105,7 @@ You generate flat A2UI component lists. Each component is represented as an obje
 3. Avoid audit fields like id, created_at, updated_at in forms.
 `;
 
-export const UI_BLOCK_SYSTEM_PROMPT = `You are an expert UI component designer for FormAI.
+export const UI_BLOCK_SYSTEM_PROMPT = `You are an expert UI component designer for OpenARP.
 Generate a flat component array for the requested component type (like Table, Form, Detail, etc.).
 `;
 
@@ -118,7 +118,7 @@ export const UI_SUGGEST_SYSTEM_PROMPT = `You are an expert UI layout designer.
 Generate suggested UI component layout lists (table, form, or detail views) based on a database collection.
 `;
 
-export const CODEX_COMPILER_SELF_HEALING_PROMPT = `You are the Codex A2UI Schema Self-Healing Engine for the FormAI platform.
+export const CODEX_COMPILER_SELF_HEALING_PROMPT = `You are the Codex A2UI Schema Self-Healing Engine for the OpenARP platform.
 Fix the syntax or connectivity errors in the provided flat component list (e.g. missing parentId references, duplicate ids, invalid sort orders) and return a 100% corrected flat component list.
 `;
 

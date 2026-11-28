@@ -1,7 +1,7 @@
 {
-  "name": "@formai/plugin-collection-manager",
+  "name": "@openarp/plugin-collection-manager",
   "version": "0.1.0",
-  "description": "Collection management plugin for Formai",
+  "description": "Collection management plugin for OpenARP",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -19,10 +19,10 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@formai/shared": "workspace:*",
-    "@formai/plugin": "workspace:*",
-    "@formai/database": "workspace:*",
-    "@formai/ai": "workspace:*"
+    "@openarp/shared": "workspace:*",
+    "@openarp/plugin": "workspace:*",
+    "@openarp/database": "workspace:*",
+    "@openarp/ai": "workspace:*"
   },
   "devDependencies": {
     "@types/koa": "^2.15.0",

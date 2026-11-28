@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { usersCollection } from './collections/users';
 import * as userActions from './actions/users';
 import { Context, Next } from 'koa';
@@ -48,7 +48,7 @@ export default class UsersPlugin extends Plugin {
     const repo = this.db.getRepository('users');
     const count = await repo.count();
     if (count === 0) {
-      const { hashPassword } = await import('@formai/auth');
+      const { hashPassword } = await import('@openarp/auth');
       await repo.create({
         values: {
           username: 'root',

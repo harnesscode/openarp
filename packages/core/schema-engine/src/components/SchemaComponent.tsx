@@ -1,5 +1,5 @@
 import React from 'react';
-import { ISchema } from '@formai/shared';
+import { ISchema } from '@openarp/shared';
 import { useComponentRegistry } from '../hooks/useComponentRegistry';
 import { useDesignable } from '../hooks/useDesignable';
 import { DesignableNode } from './DesignableNode';

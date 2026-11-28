@@ -12,13 +12,13 @@ import {
   UndoOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
-import { FormaiRobotIcon } from '../components/FormaiRobotIcon';
+import { OpenarpRobotIcon } from '../components/OpenarpRobotIcon';
 
 const { Title, Text, Paragraph } = Typography;
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = localStorage.getItem('formai_token');
+  const token = localStorage.getItem('openarp_token');
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
@@ -348,10 +348,10 @@ export function AppManagementPage() {
             background: 'linear-gradient(135deg, #f9f0ff 0%, #e6f7ff 100%)',
             boxShadow: '0 4px 12px rgba(114, 46, 209, 0.15)'
           }}>
-            <FormaiRobotIcon spin style={{ fontSize: 40, color: '#722ed1' }} />
+            <OpenarpRobotIcon spin style={{ fontSize: 40, color: '#722ed1' }} />
           </div>
           <div>
-            <Title level={4} style={{ margin: 0 }}>FormAI Architect</Title>
+            <Title level={4} style={{ margin: 0 }}>OpenARP Architect</Title>
             <Text type="secondary" style={{ fontSize: 13 }}>Designing and building your application modules...</Text>
           </div>
           

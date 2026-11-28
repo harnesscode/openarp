@@ -16,8 +16,8 @@ import {
   ScheduleOutlined, CheckOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
-import { useDesignMode, KnowledgeWiki } from '@formai/client';
-import { FormaiRobotIcon } from '../components/FormaiRobotIcon';
+import { useDesignMode, KnowledgeWiki } from '@openarp/client';
+import { OpenarpRobotIcon } from '../components/OpenarpRobotIcon';
 import { AppMenuDesigner } from '../components/AppMenuDesigner';
 import { CollectionSkillsPanel } from '../components/CollectionSkillsPanel';
 import { CollectionFieldsPanel } from '../components/CollectionFieldsPanel';
@@ -31,7 +31,7 @@ const { Title, Text, Paragraph } = Typography;
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = localStorage.getItem('formai_token');
+  const token = localStorage.getItem('openarp_token');
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
@@ -156,7 +156,7 @@ function AppCollectionsTab({ appId, currentRole }: { appId: string; currentRole?
         key: 'skills',
         label: (
           <Space size={4}>
-            <FormaiRobotIcon />
+            <OpenarpRobotIcon />
             AI Skills
             <Tag color="blue" style={{ fontSize: 10, padding: '0 4px', margin: 0 }}>Runtime</Tag>
           </Space>
@@ -576,7 +576,7 @@ function AppWorkflowsTab({ appId }: { appId: string }) {
         title={
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ fontSize: 16, fontWeight: 700, color: '#161b26' }}>⚡ Immersive Visual Flowchart &amp; AI Copilot</span>
-            <Tag color="purple">FormAI Builder</Tag>
+            <Tag color="purple">OpenARP Builder</Tag>
           </div>
         }
         open={flowchartOpen}
@@ -1075,7 +1075,7 @@ function WikiTabContent({ app, appId }: { app: any; appId: string }) {
           Obsidian-Style Business Domain Knowledge Base — maps domain concepts and their relationships using a graph map.
         </Text>
         <Button
-          icon={<FormaiRobotIcon />}
+          icon={<OpenarpRobotIcon />}
           loading={syncing}
           onClick={handleSyncWiki}
           style={{
@@ -1837,7 +1837,7 @@ export function AppWorkspacePage() {
   };
 
   // Read current role from localStorage (stored during sign in)
-  const currentRole = localStorage.getItem('formai_current_role');
+  const currentRole = localStorage.getItem('openarp_current_role');
 
   const load = useCallback(async () => {
     if (!appId) return;
@@ -2062,7 +2062,7 @@ export function AppWorkspacePage() {
                 <Card
                   title={
                     <Space>
-                      <FormaiRobotIcon style={{ color: '#1677ff' }} />
+                      <OpenarpRobotIcon style={{ color: '#1677ff' }} />
                       <span style={{ fontWeight: 600 }}>✨ AI Workspace Copilot</span>
                     </Space>
                   }
@@ -2099,7 +2099,7 @@ export function AppWorkspacePage() {
                         >
                           <Avatar
                             size="small"
-                            icon={isUser ? <UserOutlined /> : <FormaiRobotIcon />}
+                            icon={isUser ? <UserOutlined /> : <OpenarpRobotIcon />}
                             style={{
                               background: isUser ? '#1677ff' : '#52c41a',
                               flexShrink: 0,
@@ -2118,8 +2118,8 @@ export function AppWorkspacePage() {
                                 }}
                               >
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
-                                  <FormaiRobotIcon spin={copilotLoading} style={{ color: '#722ed1', fontSize: 16 }} />
-                                  <Text strong style={{ color: '#531dab', fontSize: 13 }}>FormAI Blueprint Architect</Text>
+                                  <OpenarpRobotIcon spin={copilotLoading} style={{ color: '#722ed1', fontSize: 16 }} />
+                                  <Text strong style={{ color: '#531dab', fontSize: 13 }}>OpenARP Blueprint Architect</Text>
                                 </div>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                                   {msg.designSteps?.map((step: any) => {
@@ -2156,7 +2156,7 @@ export function AppWorkspacePage() {
                               >
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
                                   <SyncOutlined spin style={{ color: '#52c41a', fontSize: 16 }} />
-                                  <Text strong style={{ color: '#389e0d', fontSize: 13 }}>FormAI App Compiler</Text>
+                                  <Text strong style={{ color: '#389e0d', fontSize: 13 }}>OpenARP App Compiler</Text>
                                 </div>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                                   {msg.buildSteps?.map((step: any) => {
@@ -2193,7 +2193,7 @@ export function AppWorkspacePage() {
                               >
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
                                   <ExclamationCircleOutlined style={{ color: '#faad14', fontSize: 16 }} />
-                                  <Text strong style={{ color: '#d46b08', fontSize: 13 }}>📋 Proposed Modifications / 应用更新对比确认</Text>
+                                  <Text strong style={{ color: '#d46b08', fontSize: 13 }}>📋 Proposed Modifications & Diff Review</Text>
                                 </div>
                                 <div style={{ fontSize: 13, lineHeight: 1.6, marginBottom: 12, overflowX: 'auto' }}>
                                   <MarkdownPreview content={msg.content} />
@@ -2206,14 +2206,14 @@ export function AppWorkspacePage() {
                                     onClick={() => handleConfirmBuild(msg.id)}
                                     style={{ background: '#faad14', borderColor: '#faad14', borderRadius: 6 }}
                                   >
-                                    Confirm & Build / 确认并构建
+                                    Confirm & Build
                                   </Button>
                                   <Button
                                     size="small"
                                     onClick={() => handleRefineBlueprint(msg.id)}
                                     style={{ borderRadius: 6 }}
                                   >
-                                    Refine / 调整Blueprint
+                                    Refine Blueprint
                                   </Button>
                                 </Space>
                               </Card>
@@ -2243,7 +2243,7 @@ export function AppWorkspacePage() {
                       <div style={{ display: 'flex', gap: 8, padding: '6px 0', alignItems: 'flex-start' }}>
                         <Avatar
                           size="small"
-                          icon={<FormaiRobotIcon />}
+                          icon={<OpenarpRobotIcon />}
                           style={{ background: '#52c41a', marginTop: 2 }}
                         />
                         <Space size={4} direction="vertical" style={{ display: 'flex', alignItems: 'flex-start' }}>
@@ -2732,7 +2732,7 @@ export function AppWorkspacePage() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
             <Space size="middle">
               <ThunderboltOutlined style={{ color: '#722ed1', fontSize: 20 }} />
-              <span style={{ fontWeight: 700, fontSize: 16 }}>FormAI Multi-Agent Compiler Center</span>
+              <span style={{ fontWeight: 700, fontSize: 16 }}>OpenARP Multi-Agent Compiler Center</span>
             </Space>
             <Space style={{ marginRight: 24 }}>
               {compilationStatus === 'pending' && <Tag color="blue">QUEUEING</Tag>}

@@ -1,4 +1,4 @@
-import type { SkillContext } from '@formai/shared';
+import type { SkillContext } from '@openarp/shared';
 
 export interface PiToolParameterSchema {
   type: string;
@@ -15,7 +15,7 @@ export interface PiToolDefinition {
 }
 
 /**
- * Creates tenant-scoped and role-restricted Pi tools from FormAI SkillRegistry.
+ * Creates tenant-scoped and role-restricted Pi tools from OpenARP SkillRegistry.
  * Guarantees that every execution carries the exact SkillContext (tenantId, appId, userId, roles).
  */
 export function createTenantScopedTools(app: any, context: SkillContext = {}): PiToolDefinition[] {
@@ -28,7 +28,7 @@ export function createTenantScopedTools(app: any, context: SkillContext = {}): P
 
   return availableSkills.map((skill: any) => ({
     name: skill.name,
-    description: skill.description || `FormAI Platform Skill: ${skill.name}`,
+    description: skill.description || `OpenARP Platform Skill: ${skill.name}`,
     parameters: skill.inputSchema || {
       type: 'object',
       properties: {},

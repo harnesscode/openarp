@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { Codex } from './sdk/codex';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,7 +26,7 @@ export default class CodexPlugin extends Plugin {
       codexPathOverride,
     });
 
-    // Make codex client available globally on the FormAI application instance
+    // Make codex client available globally on the OpenARP application instance
     this.app.codex = codexClient;
 
     console.log('[Codex Plugin] Codex agent client successfully initialized on app.codex.');
@@ -40,7 +40,7 @@ export default class CodexPlugin extends Plugin {
     const mcpScriptPath = path.join(distSdkDir, 'mcp-server.js');
     const mcpScriptContent = `
 const net = require('net');
-const port = process.env.FORMAI_MCP_PORT ? parseInt(process.env.FORMAI_MCP_PORT, 10) : 3006;
+const port = process.env.OPENARP_MCP_PORT ? parseInt(process.env.OPENARP_MCP_PORT, 10) : 3006;
 const socket = net.connect(port, '127.0.0.1', () => {
   process.stdin.pipe(socket);
   socket.pipe(process.stdout);
@@ -57,12 +57,12 @@ socket.on('close', () => {
 
     // 2. Start a dynamic local loopback TCP socket bridge server to receive MCP connections
     const tcpServer = net.createServer((socket) => {
-      console.log('[FormAI MCP Server] Received TCP bridge connection from Codex Daemon.');
+      console.log('[OpenARP MCP Server] Received TCP bridge connection from Codex Daemon.');
 
       // Instantiate a fresh MCP Server for this connection session
       const mcpServer = new Server(
         {
-          name: "formai-copilot-engine",
+          name: "openarp-copilot-engine",
           version: "1.0.0",
         },
         {
@@ -117,33 +117,33 @@ socket.on('close', () => {
       // Bind the dynamic TCP socket to standard MCP stdio transport streams
       const transport = new StdioServerTransport(socket, socket);
       mcpServer.connect(transport).then(() => {
-        console.log('[FormAI MCP Server] MCP protocol connected over TCP bridge socket.');
+        console.log('[OpenARP MCP Server] MCP protocol connected over TCP bridge socket.');
       }).catch((err) => {
-        console.error('[FormAI MCP Server] MCP connection error:', err);
+        console.error('[OpenARP MCP Server] MCP connection error:', err);
       });
 
       socket.on('close', () => {
-        console.log('[FormAI MCP Server] TCP bridge socket closed.');
+        console.log('[OpenARP MCP Server] TCP bridge socket closed.');
         mcpServer.close().catch(() => {});
       });
       
       socket.on('error', (err) => {
-        console.error('[FormAI MCP Server] TCP bridge socket error:', err);
+        console.error('[OpenARP MCP Server] TCP bridge socket error:', err);
       });
     });
 
-    const mcpPort = config.mcpPort || (process.env.FORMAI_MCP_PORT ? parseInt(process.env.FORMAI_MCP_PORT, 10) : 3006);
+    const mcpPort = config.mcpPort || (process.env.OPENARP_MCP_PORT ? parseInt(process.env.OPENARP_MCP_PORT, 10) : 3006);
 
     // Listen on fixed port on 127.0.0.1 (safe loopback interface only)
     tcpServer.listen(mcpPort, '127.0.0.1', () => {
       const address = tcpServer.address() as net.AddressInfo;
       const port = address.port;
       
-      // Store on app.codex client instance so other plugins (like @formai/plugin-ai) can query it
+      // Store on app.codex client instance so other plugins (like @openarp/plugin-ai) can query it
       (this.app.codex as any).mcpBridgePort = port;
       (this.app.codex as any).mcpScriptPath = mcpScriptPath;
       
-      console.log(`[FormAI MCP Server] TCP bridge server successfully listening on 127.0.0.1:${port}`);
+      console.log(`[OpenARP MCP Server] TCP bridge server successfully listening on 127.0.0.1:${port}`);
     });
 
     this.tcpServer = tcpServer;

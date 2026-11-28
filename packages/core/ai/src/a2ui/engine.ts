@@ -1,4 +1,4 @@
-import type { ISchema } from '@formai/shared';
+import type { ISchema } from '@openarp/shared';
 import { z } from 'zod';
 import type { LLMManager } from '../llm/manager';
 import { zodToJsonSchema } from '../llm/structured-output';
@@ -485,11 +485,11 @@ export class A2UIEngine {
         return res;
       }
 
-      const isDashboard = /dashboard|看板|分析|度量|统计/i.test(options.prompt);
-      const isSettings = /setting|配置|系统设置/i.test(options.prompt);
-      const isInspectionOrClips = /video|clip|recording|inspection|meeting|现场|录像|录屏|排障|切片/i.test(options.prompt);
-      const isForms = /questionnaire|intake|问卷|收集|报名/i.test(options.prompt);
-      const isKnowledge = /knowledge|brain|wiki|sop|规程|知识库/i.test(options.prompt);
+      const isDashboard = /dashboard|kpi|analytics|metric|summary|chart/i.test(options.prompt);
+      const isSettings = /setting|config|preference/i.test(options.prompt);
+      const isInspectionOrClips = /video|clip|recording|inspection|meeting|troubleshoot/i.test(options.prompt);
+      const isForms = /questionnaire|intake|survey|registration|form/i.test(options.prompt);
+      const isKnowledge = /knowledge|brain|wiki|sop|guideline|docs/i.test(options.prompt);
 
       console.log('[A2UIEngine] Multi-Agent Pipeline: Stage 1 (A2Architect Blueprint Generation)');
       const collection = options.collection || 'generic_records';

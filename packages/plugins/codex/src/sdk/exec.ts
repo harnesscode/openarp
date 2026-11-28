@@ -336,7 +336,7 @@ export class CodexExec {
       const payload = { jsonrpc: "2.0", method, params, id };
       const raw = JSON.stringify(payload);
       if (daemonUrl.includes("127.0.0.1:3005") || daemonUrl.includes("localhost:3005")) {
-        console.log(`[FormAI-Codex WS Send] Request:\n${JSON.stringify(payload, null, 2)}`);
+        console.log(`[OpenARP-Codex WS Send] Request:\n${JSON.stringify(payload, null, 2)}`);
       }
       ws.send(raw);
       return new Promise((resolve, reject) => {
@@ -348,7 +348,7 @@ export class CodexExec {
       const payload = { jsonrpc: "2.0", method, params };
       const raw = JSON.stringify(payload);
       if (daemonUrl.includes("127.0.0.1:3005") || daemonUrl.includes("localhost:3005")) {
-        console.log(`[FormAI-Codex WS Send] Notification:\n${JSON.stringify(payload, null, 2)}`);
+        console.log(`[OpenARP-Codex WS Send] Notification:\n${JSON.stringify(payload, null, 2)}`);
       }
       ws.send(raw);
     };
@@ -359,8 +359,8 @@ export class CodexExec {
       try {
         await callRpc("initialize", {
           clientInfo: {
-            name: "formai-plugin-codex",
-            title: "FormAI Codex Client",
+            name: "openarp-plugin-codex",
+            title: "OpenARP Codex Client",
             version: "0.1.0",
           },
           capabilities: {},
@@ -474,7 +474,7 @@ export class CodexExec {
         const rawMsg = event.data.toString();
         const data = JSON.parse(rawMsg);
         if (daemonUrl.includes("127.0.0.1:3005") || daemonUrl.includes("localhost:3005")) {
-          console.log(`[FormAI-Codex WS Receive] Message:\n${JSON.stringify(data, null, 2)}`);
+          console.log(`[OpenARP-Codex WS Receive] Message:\n${JSON.stringify(data, null, 2)}`);
         }
 
         if (data.id !== undefined && data.id !== null) {

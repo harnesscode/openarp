@@ -1,4 +1,4 @@
-import { CollectionOptions, FieldOptions } from '@formai/shared';
+import { CollectionOptions, FieldOptions } from '@openarp/shared';
 
 export const collectionsCollection: CollectionOptions = {
   name: 'collections',

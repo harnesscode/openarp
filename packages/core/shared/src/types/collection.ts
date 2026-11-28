@@ -24,6 +24,7 @@ export interface FieldOptions {
   primaryKey?: boolean;
   autoIncrement?: boolean;
   allowNull?: boolean;
+  required?: boolean;
   defaultValue?: any;
   unique?: boolean;
   index?: boolean;

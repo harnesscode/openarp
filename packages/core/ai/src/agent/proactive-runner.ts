@@ -97,7 +97,7 @@ export class ProactiveAgentManager {
     const auditLogs: string[] = [];
     const executedActions: string[] = [];
 
-    auditLogs.push(`[${timestamp.toLocaleTimeString()}] 🚀 启动巡检智能体 "${agent.name}" (App: ${agent.appId})`);
+    auditLogs.push(`[${timestamp.toLocaleTimeString()}] 🚀 Initiated proactive inspection agent "${agent.name}" (App: ${agent.appId})`);
 
     // 1. Metric evaluation across collections
     if (this.db && agent.monitoringTargets.metrics) {
@@ -139,18 +139,18 @@ export class ProactiveAgentManager {
               severity: rule.severity,
             });
             auditLogs.push(
-              `[⚠️ 指标超限] 规则 "${rule.name}" 触发: 当前值 ${computedValue} ${rule.threshold.operator} 阈值 ${rule.threshold.value} (${rule.severity})`
+              `[⚠️ Threshold Breach] Rule "${rule.name}" triggered: current value ${computedValue} ${rule.threshold.operator} threshold ${rule.threshold.value} (${rule.severity})`
             );
           }
         } catch (err: any) {
-          auditLogs.push(`[❌ 监控报错] 规则 "${rule.name}" 执行失败: ${err.message}`);
+          auditLogs.push(`[❌ Monitor Error] Rule "${rule.name}" execution failed: ${err.message}`);
         }
       }
     }
 
     // 2. If no violations, system is healthy
     if (violations.length === 0) {
-      auditLogs.push(`[✅ 巡检完成] 所有业务指标处于安全阈值内，系统运转良好。`);
+      auditLogs.push(`[✅ Inspection Complete] All business metrics within safe waterlines; system running nominally.`);
       return {
         agentId,
         timestamp,
@@ -167,15 +167,15 @@ export class ProactiveAgentManager {
     let status: InspectionResult['status'] = 'anomaly_detected';
 
     if (this.decisionEngine) {
-      auditLogs.push(`[🧠 智能决策引擎] 启动多方案影响模拟与行动策略计算...`);
-      const goal = `针对巡检发现的异常 (${violations.map((v) => v.ruleName).join(', ')}) 计算财务影响并生成应对方案`;
+      auditLogs.push(`[🧠 Autonomous Decision Engine] Initiating multi-scenario simulation and strategic path solver...`);
+      const goal = `Compute financial exposure and generate contingency actions for detected anomalies (${violations.map((v) => v.ruleName).join(', ')})`;
       decisionReport = await this.decisionEngine.diagnoseAndSimulate({
         goal,
         appId: agent.appId,
         collections: agent.monitoringTargets.collections,
       });
 
-      auditLogs.push(`[💡 决策推荐] 推荐方案: "${decisionReport.approvalPayload.title}"`);
+      auditLogs.push(`[💡 Recommended Strategy] Selected path: "${decisionReport.approvalPayload.title}"`);
 
       // 4. Action execution or Approval routing
       const requiresApprovalList = agent.actionSpace.requiresApproval || [];
@@ -195,11 +195,11 @@ export class ProactiveAgentManager {
           triggeredBy: 'proactive_scheduler',
           content: decisionReport.approvalPayload,
           approvers: ['admin', 'manager'],
-          comment: `由主动巡检智能体 "${agent.name}" 自动提交。检测到 ${violations.length} 项关键指标异常，已预先计算 ROI 与替代方案。`,
+          comment: `Submitted automatically by proactive inspection agent "${agent.name}". Detected ${violations.length} critical anomaly items; ROI and alternatives pre-calculated.`,
         });
 
         status = 'awaiting_approval';
-        auditLogs.push(`[📝 一键审批推送] 动作包含高权限敏感操作，已生成审批待办工单 (ID: ${approvalRequest.id})，等待管理者一键确认。`);
+        auditLogs.push(`[📝 Approval Push] Actions contain sensitive operations; created approval ticket (ID: ${approvalRequest.id}) pending one-click management sign-off.`);
       } else {
         // Automated execution if permitted in actionSpace
         for (const act of recommendedScenario.actionSteps) {
@@ -212,7 +212,7 @@ export class ProactiveAgentManager {
           }
         }
         status = 'action_taken';
-        auditLogs.push(`[⚡ 自动处置] 已按授权空间自主执行 ${executedActions.length} 项止损措施。`);
+        auditLogs.push(`[⚡ Auto-Remediation] Autonomously executed ${executedActions.length} loss-prevention measure(s) within delegation scope.`);
       }
     }
 

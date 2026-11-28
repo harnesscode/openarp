@@ -1,7 +1,7 @@
 {
-  "name": "@formai/plugin-codex",
+  "name": "@openarp/plugin-codex",
   "version": "0.1.0",
-  "description": "Codex integration plugin for Formai — wraps Codex headless coding agent turns and sessions",
+  "description": "Codex integration plugin for OpenARP — wraps Codex headless coding agent turns and sessions",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -18,8 +18,8 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@formai/shared": "workspace:*",
-    "@formai/plugin": "workspace:*",
+    "@openarp/shared": "workspace:*",
+    "@openarp/plugin": "workspace:*",
     "zod": "^3.23.0",
     "zod-to-json-schema": "^3.24.1",
     "@modelcontextprotocol/sdk": "^1.2.0"

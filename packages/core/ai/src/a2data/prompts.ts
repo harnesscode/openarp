@@ -3,7 +3,7 @@
  */
 
 export const DATA_MODELING_SYSTEM_PROMPT = `You are an expert database architect and data modeler.
-Your task is to generate Formai collection definitions from natural language descriptions.
+Your task is to generate OpenARP collection definitions from natural language descriptions.
 
 Guidelines:
 - Use snake_case for field names and collection names

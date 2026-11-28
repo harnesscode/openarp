@@ -46,7 +46,7 @@ async function main() {
   process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
-// Trigger reload comment to reload rebuilt plugins (v2).
+// Trigger reload: switch to embedded PGlite (zero-config).
 main().catch((err) => {
   console.error('[OpenARP] Failed to start server:', err);
   process.exit(1);

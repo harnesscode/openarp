@@ -66,21 +66,21 @@ WORKDIR /app
 
 # Create non-root user for security
 RUN addgroup --system --gid 1001 nodejs && \
-    adduser --system --uid 1001 formai
+    adduser --system --uid 1001 openarp
 
 # Copy built output and production dependencies
-COPY --from=builder --chown=formai:nodejs /app/apps/server/dist ./apps/server/dist
-COPY --from=builder --chown=formai:nodejs /app/apps/server/package.json ./apps/server/
+COPY --from=builder --chown=openarp:nodejs /app/apps/server/dist ./apps/server/dist
+COPY --from=builder --chown=openarp:nodejs /app/apps/server/package.json ./apps/server/
 
 # Copy packages dist output
-COPY --from=builder --chown=formai:nodejs /app/packages ./packages
+COPY --from=builder --chown=openarp:nodejs /app/packages ./packages
 
 # Copy workspace config for pnpm resolution
-COPY --from=builder --chown=formai:nodejs /app/package.json ./
-COPY --from=builder --chown=formai:nodejs /app/pnpm-workspace.yaml ./
-COPY --from=builder --chown=formai:nodejs /app/node_modules ./node_modules
+COPY --from=builder --chown=openarp:nodejs /app/package.json ./
+COPY --from=builder --chown=openarp:nodejs /app/pnpm-workspace.yaml ./
+COPY --from=builder --chown=openarp:nodejs /app/node_modules ./node_modules
 
-USER formai
+USER openarp
 
 EXPOSE 3000
 

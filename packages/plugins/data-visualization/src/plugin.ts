@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { chartsCollection } from './collections/charts';
 import * as chartActions from './actions/charts';
 import * as queryActions from './actions/query';

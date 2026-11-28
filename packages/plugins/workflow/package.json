@@ -1,7 +1,7 @@
 {
-  "name": "@formai/plugin-workflow",
+  "name": "@openarp/plugin-workflow",
   "version": "0.1.0",
-  "description": "Workflow engine plugin for Formai - A2Flow powered workflow automation",
+  "description": "Workflow engine plugin for OpenARP - A2Flow powered workflow automation",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -18,9 +18,9 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@formai/shared": "workspace:*",
-    "@formai/plugin": "workspace:*",
-    "@formai/ai": "workspace:*",
+    "@openarp/shared": "workspace:*",
+    "@openarp/plugin": "workspace:*",
+    "@openarp/ai": "workspace:*",
     "zod": "^3.23.0"
   },
   "devDependencies": {

@@ -1,7 +1,7 @@
 import Koa from 'koa';
 import Router from '@koa/router';
 import { Resource } from './resource';
-import { ResourceOptions } from '@formai/shared';
+import { ResourceOptions } from '@openarp/shared';
 import * as defaultActions from './default-actions';
 import fs from 'fs';
 import path from 'path';

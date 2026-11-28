@@ -1,14 +1,18 @@
 import { Sequelize, Options as SequelizeOptions } from 'sequelize';
 import { EventEmitter } from 'events';
-import { CollectionOptions } from '@formai/shared';
+import { CollectionOptions } from '@openarp/shared';
 import { Collection } from './collection';
 import { Repository } from './repository';
 import { defineMetaCollections } from './meta-schema';
 import { MigrationManager, Migration } from './migration';
 import { coreMigrations } from './migrations';
+import { isPgliteRequested, startPgliteServer, stopPgliteServer } from './pglite-adapter';
 
 export interface DatabaseOptions {
-  dialect: 'postgres';
+  dialect?: 'postgres' | 'pglite';
+  usePglite?: boolean;
+  pgliteDataDir?: string;
+  pglitePort?: number;
   host?: string;
   port?: number;
   username?: string;
@@ -26,17 +30,33 @@ export class Database extends EventEmitter {
   sequelize: Sequelize;
   migrationManager: MigrationManager;
   private collections: Map<string, Collection> = new Map();
+  readonly isPglite: boolean;
+  private pgliteOptions?: { dataDir?: string; port?: number };
 
   constructor(options: DatabaseOptions) {
     super();
 
+    this.isPglite = options.usePglite ?? isPgliteRequested();
+    if (this.isPglite) {
+      this.pgliteOptions = {
+        dataDir: options.pgliteDataDir,
+        port: options.pglitePort ?? parseInt(process.env.PGLITE_PORT || '5433'),
+      };
+    }
+
+    const host = this.isPglite ? '127.0.0.1' : (options.host ?? 'localhost');
+    const port = this.isPglite ? (this.pgliteOptions?.port ?? 5433) : (options.port ?? 5432);
+    const username = this.isPglite ? 'postgres' : (options.username ?? 'postgres');
+    const password = this.isPglite ? '' : (options.password ?? '');
+    const database = this.isPglite ? (options.database ?? 'openarp') : (options.database ?? 'postgres');
+
     const seqOptions: SequelizeOptions = {
-      dialect: options.dialect,
-      host: options.host ?? 'localhost',
-      port: options.port ?? 5432,
-      username: options.username ?? 'postgres',
-      password: options.password ?? '',
-      database: options.database ?? 'postgres',
+      dialect: 'postgres',
+      host,
+      port,
+      username,
+      password,
+      database,
       logging: options.logging === true
         ? (sql: string) => console.log('[SQL]', sql)
         : options.logging === false
@@ -63,6 +83,18 @@ export class Database extends EventEmitter {
    * Authenticate the connection and sync meta-tables.
    */
   async connect(): Promise<void> {
+    if (this.isPglite) {
+      const handle = await startPgliteServer(this.pgliteOptions);
+      if (handle.port !== (this.sequelize as any).config?.port) {
+        (this.sequelize as any).config.port = handle.port;
+        (this.sequelize as any).options.port = handle.port;
+        if ((this.sequelize as any).connectionManager?.config) {
+          (this.sequelize as any).connectionManager.config.port = handle.port;
+        }
+      }
+      console.log(`[Database] Embedded PGlite socket server active on 127.0.0.1:${handle.port} (dataDir: ${handle.dataDir ?? 'in-memory'})`);
+    }
+
     await this.sequelize.authenticate();
     this.emit('connected');
 
@@ -80,6 +112,9 @@ export class Database extends EventEmitter {
 
   async disconnect(): Promise<void> {
     await this.sequelize.close();
+    if (this.isPglite) {
+      await stopPgliteServer();
+    }
     this.emit('disconnected');
   }
 

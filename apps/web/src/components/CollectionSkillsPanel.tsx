@@ -13,7 +13,7 @@ import {
   PlusOutlined,
   HistoryOutlined,
 } from '@ant-design/icons';
-import { FormaiRobotIcon } from './FormaiRobotIcon';
+import { OpenarpRobotIcon } from './OpenarpRobotIcon';
 import { SkillExecutionLogsPanel } from './SkillExecutionLogsPanel';
 import { CustomSkillForm } from './CustomSkillForm';
 
@@ -21,7 +21,7 @@ const { Text } = Typography;
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = localStorage.getItem('formai_token');
+  const token = localStorage.getItem('openarp_token');
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
@@ -248,7 +248,7 @@ function SkillsManagementTab({
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
         <Space size={8}>
-          <FormaiRobotIcon style={{ color: '#1677ff' }} />
+          <OpenarpRobotIcon style={{ color: '#1677ff' }} />
           <Text><Text strong>{enabledCount}</Text><Text type="secondary"> / {skills.length} Enabled</Text></Text>
           {enabledCount > 0 && <Badge status="processing" text={<Text style={{ fontSize: 11 }} type="secondary">Available to AI</Text>} />}
         </Space>
@@ -283,7 +283,7 @@ function SkillsManagementTab({
         locale={{
           emptyText: (
             <Empty
-              image={<FormaiRobotIcon style={{ fontSize: 40, color: '#d9d9d9' }} />}
+              image={<OpenarpRobotIcon style={{ fontSize: 40, color: '#d9d9d9' }} />}
               imageStyle={{ height: 50 }}
               description={
                 <Space direction="vertical" size={2}>

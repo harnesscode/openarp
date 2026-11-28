@@ -1,4 +1,4 @@
-import { CollectionOptions, PluginOptions } from '@formai/shared';
+import { CollectionOptions, PluginOptions } from '@openarp/shared';
 
 export abstract class Plugin {
   app: any; // Application reference

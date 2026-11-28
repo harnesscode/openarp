@@ -1,5 +1,5 @@
 import React from 'react';
-import { getComponentRegistry } from '@formai/schema-engine';
+import { getComponentRegistry } from '@openarp/schema-engine';
 import { registerCoreComponents } from '../components';
 
 export interface ApplicationOptions {
@@ -10,7 +10,7 @@ export interface ApplicationOptions {
 }
 
 /**
- * ClientApplication - the main entry point for configuring a Formai frontend app.
+ * ClientApplication - the main entry point for configuring a OpenARP frontend app.
  *
  * Usage:
  * ```ts
@@ -90,7 +90,7 @@ export class ClientApplication {
       );
     };
 
-    RootComponent.displayName = 'FormaiApp';
+    RootComponent.displayName = 'OpenarpApp';
     return RootComponent;
   }
 }

@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { ClipsService } from './services/clips-service';
 import { AnalyticsService } from './services/analytics-service';
 import { FormsService } from './services/forms-service';

@@ -1,7 +1,7 @@
 {
-  "name": "@formai/plugin-users",
+  "name": "@openarp/plugin-users",
   "version": "0.1.0",
-  "description": "User management plugin for Formai",
+  "description": "User management plugin for OpenARP",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -18,9 +18,9 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@formai/shared": "workspace:*",
-    "@formai/plugin": "workspace:*",
-    "@formai/auth": "workspace:*"
+    "@openarp/shared": "workspace:*",
+    "@openarp/plugin": "workspace:*",
+    "@openarp/auth": "workspace:*"
   },
   "devDependencies": {
     "koa": "^2.15.0",

@@ -6,11 +6,13 @@ import {
   getLatestAgentHarnessSessionForThread,
   ensureAgentHarnessSessionTables,
   agentHarnessEventToAgentChatEvents,
+  resolveAgentHarnessApproval,
   type AgentHarnessAdapter,
   type AgentHarnessEvent,
   type StoredAgentHarnessSession,
+  type AgentHarnessLifecycleResult,
 } from '@agent-native/core/agent/harness';
-import type { SkillContext } from '@formai/shared';
+import type { SkillContext } from '@openarp/shared';
 
 export type ActiveRun = ReturnType<typeof startAgentHarnessRun>;
 
@@ -28,14 +30,14 @@ export async function initAgentHarnessEngine(): Promise<void> {
       process.env.DATABASE_URL = 'pglite://memory';
     }
   } else if (!process.env.DATABASE_URL) {
-    // 1. Inherit PostgreSQL connection from FormAI .env (DB_HOST, DB_NAME, etc.) if configured
+    // 1. Inherit PostgreSQL connection from OpenARP .env (DB_HOST, DB_NAME, etc.) if configured
     const { DB_HOST, DB_PORT = '5432', DB_USER, DB_PASSWORD, DB_NAME } = process.env;
     if (DB_HOST && DB_NAME) {
       const auth = DB_USER ? `${encodeURIComponent(DB_USER)}${DB_PASSWORD ? `:${encodeURIComponent(DB_PASSWORD)}` : ''}@` : '';
       process.env.DATABASE_URL = `postgres://${auth}${DB_HOST}:${DB_PORT}/${DB_NAME}`;
     } else {
       // 2. Otherwise fall back to workspace root .data/pglite, never inside packages/
-      const workspaceRoot = process.env.FORMAI_WORKSPACE_ROOT || process.cwd();
+      const workspaceRoot = process.env.OPENARP_WORKSPACE_ROOT || process.cwd();
       process.env.DATABASE_URL = `pglite:${path.resolve(workspaceRoot, '.data/pglite')}`;
     }
   }
@@ -60,7 +62,7 @@ export interface PiHarnessAdapterOptions {
 }
 
 /**
- * Resolves the official Pi Harness adapter configured with FormAI runtime options.
+ * Resolves the official Pi Harness adapter configured with OpenARP runtime options.
  */
 export function getPiHarnessAdapter(options: PiHarnessAdapterOptions = {}): AgentHarnessAdapter {
   const {
@@ -138,7 +140,7 @@ export async function runPiTurn(options: RunPiTurnOptions): Promise<RunPiTurnRes
     runId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     turnId,
     adapter = getPiHarnessAdapter(options.adapterOptions),
-    instructions = 'You are the FormAI Application Architect and enterprise assistant.',
+    instructions = 'You are the OpenARP Application Architect and enterprise assistant.',
     tools,
     skillContext = {},
     ownerEmail = (skillContext as any).userEmail || (skillContext as any).email || null,
@@ -243,3 +245,43 @@ export async function runPiTurn(options: RunPiTurnOptions): Promise<RunPiTurnRes
     }
   });
 }
+
+export interface ResolvePiApprovalOptions {
+  runId: string;
+  approvalId: string;
+  approved: boolean;
+  message?: string;
+  ownerEmail?: string | null;
+  orgId?: string | null;
+  onHarnessEvent?: (event: AgentHarnessEvent) => void;
+}
+
+/**
+ * Resolves a pending human approval for a paused Pi Harness run.
+ */
+export async function resolvePiHarnessApproval(options: ResolvePiApprovalOptions): Promise<AgentHarnessLifecycleResult> {
+  const {
+    runId,
+    approvalId,
+    approved,
+    message,
+    ownerEmail = null,
+    orgId = null,
+    onHarnessEvent,
+  } = options;
+
+  return resolveAgentHarnessApproval({
+    runId,
+    approval: {
+      id: approvalId,
+      approved,
+      message,
+    },
+    scope: {
+      ownerEmail,
+      orgId,
+    },
+    onHarnessEvent,
+  });
+}
+

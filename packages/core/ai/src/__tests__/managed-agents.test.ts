@@ -9,7 +9,7 @@ import { A2UIEngine } from '../a2ui/engine';
 import { A2FlowEngine } from '../a2flow/engine';
 import { A2MenuEngine } from '../a2menu/engine';
 import { ResourceSkillRegistry } from '../skills/resource-skill-registry';
-import type { AIAgent, AIMessage, ToolCall } from '@formai/shared';
+import type { AIAgent, AIMessage, ToolCall } from '@openarp/shared';
 
 // ─── Mock Database ──────────────────────────────────────────────────────────
 

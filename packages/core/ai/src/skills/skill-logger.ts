@@ -1,4 +1,4 @@
-import type { SkillContext } from '@formai/shared';
+import type { SkillContext } from '@openarp/shared';
 
 export interface SkillLogEntry {
   skillName: string;

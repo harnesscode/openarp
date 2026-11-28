@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { appsCollection } from './collections/apps';
 import { appMenusCollection, appRolesCollection, userAppRolesCollection } from './collections/app-menus';
 import { compilationTasksCollection } from './collections/compilation-tasks';

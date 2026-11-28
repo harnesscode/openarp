@@ -1,4 +1,4 @@
-import { ISchema, uid } from '@formai/shared';
+import { ISchema, uid } from '@openarp/shared';
 
 export class Schema {
   private data: ISchema;

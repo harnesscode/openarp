@@ -1,4 +1,4 @@
-import { Database } from '@formai/database';
+import { Database } from '@openarp/database';
 
 // Extend Koa context with application-specific types
 declare module 'koa' {

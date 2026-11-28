@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 
 // Collections
 import { workflowsCollection } from './collections/workflows';

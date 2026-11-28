@@ -1,5 +1,5 @@
-import type { SkillContext } from '@formai/shared';
-import type { CrudExecutorFactory, SkillExecutor } from '@formai/ai';
+import type { SkillContext } from '@openarp/shared';
+import type { CrudExecutorFactory, SkillExecutor } from '@openarp/ai';
 
 /**
  * createCrudExecutorFactory
@@ -9,7 +9,7 @@ import type { CrudExecutorFactory, SkillExecutor } from '@formai/ai';
  *
  * The executor translates skill args -> DB Repository calls.
  *
- * @param db  FormAI Database instance (app.db)
+ * @param db  OpenARP Database instance (app.db)
  */
 export function createCrudExecutorFactory(db: any): CrudExecutorFactory {
   return (collectionName: string, action: 'list' | 'get' | 'create' | 'update' | 'delete'): SkillExecutor => {

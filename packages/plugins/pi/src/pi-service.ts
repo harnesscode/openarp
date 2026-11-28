@@ -1,9 +1,9 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { loadPiCodingAgent } from './loader';
-import type { SkillContext } from '@formai/shared';
+import type { SkillContext } from '@openarp/shared';
 import { createTenantScopedTools } from './tool-bridge';
-import { FormAiTenantSessionManager } from './session-manager';
+import { OpenArpTenantSessionManager } from './session-manager';
 import { initAgentHarnessEngine, runPiTurn, type RunPiTurnOptions, type RunPiTurnResult } from './harness-bridge';
 
 /**
@@ -49,7 +49,7 @@ export interface RunPiPromptOptions {
   onTokenDelta?: (delta: string) => void;
   onEvent?: (event: any) => void;
   syncToDatabase?: boolean;
-  tenantManager?: FormAiTenantSessionManager;
+  tenantManager?: OpenArpTenantSessionManager;
 }
 
 /**
@@ -104,8 +104,8 @@ export class PiAgentService {
     await fs.mkdir(workingDirectory, { recursive: true });
 
     // 1. Configure isolated SessionManager (supporting database, file, and in-memory modes)
-    const effectiveMode = storageMode || (isTransient ? 'memory' : (process.env.FORMAI_SESSION_STORAGE === 'database' && db ? 'database' : 'file'));
-    const tenantMgr = new FormAiTenantSessionManager(
+    const effectiveMode = storageMode || (isTransient ? 'memory' : (process.env.OPENARP_SESSION_STORAGE === 'database' && db ? 'database' : 'file'));
+    const tenantMgr = new OpenArpTenantSessionManager(
       {
         tenantId: skillContext.tenantId,
         appId: skillContext.appId ?? undefined,

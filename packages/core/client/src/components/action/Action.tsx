@@ -48,7 +48,7 @@ export const Action: React.FC<ActionProps> = ({
   collection,
 }) => {
   const [internalLoading, setInternalLoading] = useState(false);
-  const [selectedKeys, setSelectedKeys] = useState<any[]>(() => (window as any).formaiSelectedRowKeys || []);
+  const [selectedKeys, setSelectedKeys] = useState<any[]>(() => (window as any).openarpSelectedRowKeys || []);
   const apiClient = useAPIClient();
   const { form } = useFormContext();
 
@@ -63,8 +63,8 @@ export const Action: React.FC<ActionProps> = ({
     const handler = (e: Event) => {
       setSelectedKeys((e as CustomEvent).detail || []);
     };
-    window.addEventListener('formai-selection-change', handler);
-    return () => window.removeEventListener('formai-selection-change', handler);
+    window.addEventListener('openarp-selection-change', handler);
+    return () => window.removeEventListener('openarp-selection-change', handler);
   }, []);
 
   const isLoading = externalLoading ?? internalLoading;
@@ -82,7 +82,7 @@ export const Action: React.FC<ActionProps> = ({
     setInternalLoading(true);
     try {
       // Get current filters
-      const filter = (window as any).formaiCurrentFilters?.[collection] || {};
+      const filter = (window as any).openarpCurrentFilters?.[collection] || {};
       
       // Request export
       const response = await apiClient.request({
@@ -277,7 +277,7 @@ export const Action: React.FC<ActionProps> = ({
     }
 
     if (action === 'destroy') {
-      const keys = (window as any).formaiSelectedRowKeys || [];
+      const keys = (window as any).openarpSelectedRowKeys || [];
       if (keys.length === 0) {
         message.warning('Please select records to delete');
         return;
@@ -301,8 +301,8 @@ export const Action: React.FC<ActionProps> = ({
           data: { ids: keys },
         });
         message.success('Selected records deleted successfully');
-        (window as any).formaiSelectedRowKeys = [];
-        window.dispatchEvent(new CustomEvent('formai-selection-change', { detail: [] }));
+        (window as any).openarpSelectedRowKeys = [];
+        window.dispatchEvent(new CustomEvent('openarp-selection-change', { detail: [] }));
         window.location.reload();
       } catch (err: any) {
         message.error(err.message || 'Failed to delete records');

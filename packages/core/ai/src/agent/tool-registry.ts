@@ -1,4 +1,4 @@
-import type { ToolDefinition } from '@formai/shared';
+import type { ToolDefinition } from '@openarp/shared';
 
 export type ToolHandler = (args: any) => Promise<any>;
 

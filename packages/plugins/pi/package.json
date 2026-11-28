@@ -1,7 +1,7 @@
 {
-  "name": "@formai/plugin-pi",
+  "name": "@openarp/plugin-pi",
   "version": "0.1.0",
-  "description": "Pi agent integration plugin for Formai — replaces Codex with earendil-works/pi native multi-tenant agent runtime",
+  "description": "Pi agent integration plugin for OpenARP — replaces Codex with earendil-works/pi native multi-tenant agent runtime",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -24,10 +24,10 @@
     "@earendil-works/pi-agent-core": "^0.87.0",
     "@earendil-works/pi-ai": "^0.87.0",
     "@earendil-works/pi-coding-agent": "^0.87.0",
-    "@formai/plugin": "workspace:*",
-    "@formai/shared": "workspace:*",
-    "@formai/ai": "workspace:*",
-    "@formai/database": "workspace:*",
+    "@openarp/plugin": "workspace:*",
+    "@openarp/shared": "workspace:*",
+    "@openarp/ai": "workspace:*",
+    "@openarp/database": "workspace:*",
     "zod": "^3.23.0",
     "zod-to-json-schema": "^3.24.1"
   },

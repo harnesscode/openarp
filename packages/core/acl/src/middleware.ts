@@ -17,6 +17,13 @@ export function aclMiddleware(acl: ACL) {
       return;
     }
 
+    // Single-user mode: full access for local admin
+    const isSingleUserMode = process.env.SINGLE_USER_MODE === 'true' || process.env.SINGLE_USER_MODE === '1';
+    if (isSingleUserMode) {
+      await next();
+      return;
+    }
+
     const roleName = ctx.state.currentRole;
 
     // If no role, check if action is publicly allowed

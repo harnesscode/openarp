@@ -1,28 +1,28 @@
-import { Application } from '@formai/server';
+import { Application } from '@openarp/server';
 import { getConfig } from './config';
 
 // Core plugins
-import AuthPlugin from '@formai/plugin-auth';
-import AIPlugin from '@formai/plugin-ai';
-import CollectionManagerPlugin from '@formai/plugin-collection-manager';
-import UsersPlugin from '@formai/plugin-users';
-import AclPlugin from '@formai/plugin-acl';
-import UiSchemaStoragePlugin from '@formai/plugin-ui-schema-storage';
-import FileManagerPlugin from '@formai/plugin-file-manager';
-import SystemSettingsPlugin from '@formai/plugin-system-settings';
-import LocalizationPlugin from '@formai/plugin-localization';
-import NotificationPlugin from '@formai/plugin-notification';
-import WorkflowPlugin from '@formai/plugin-workflow';
+import AuthPlugin from '@openarp/plugin-auth';
+import AIPlugin from '@openarp/plugin-ai';
+import CollectionManagerPlugin from '@openarp/plugin-collection-manager';
+import UsersPlugin from '@openarp/plugin-users';
+import AclPlugin from '@openarp/plugin-acl';
+import UiSchemaStoragePlugin from '@openarp/plugin-ui-schema-storage';
+import FileManagerPlugin from '@openarp/plugin-file-manager';
+import SystemSettingsPlugin from '@openarp/plugin-system-settings';
+import LocalizationPlugin from '@openarp/plugin-localization';
+import NotificationPlugin from '@openarp/plugin-notification';
+import WorkflowPlugin from '@openarp/plugin-workflow';
 
 // Advanced plugins
-import DataVisualizationPlugin from '@formai/plugin-data-visualization';
-import ImportExportPlugin from '@formai/plugin-import-export';
-import BackupRestorePlugin from '@formai/plugin-backup-restore';
-import AuditLogPlugin from '@formai/plugin-audit-log';
-import ApiDocPlugin from '@formai/plugin-api-doc';
-import ThemeEditorPlugin from '@formai/plugin-theme-editor';
-import AppsPlugin from '@formai/plugin-apps';
-import PiPlugin from '@formai/plugin-pi';
+import DataVisualizationPlugin from '@openarp/plugin-data-visualization';
+import ImportExportPlugin from '@openarp/plugin-import-export';
+import BackupRestorePlugin from '@openarp/plugin-backup-restore';
+import AuditLogPlugin from '@openarp/plugin-audit-log';
+import ApiDocPlugin from '@openarp/plugin-api-doc';
+import ThemeEditorPlugin from '@openarp/plugin-theme-editor';
+import AppsPlugin from '@openarp/plugin-apps';
+import PiPlugin from '@openarp/plugin-pi';
 
 export async function createApp(): Promise<Application> {
   const config = getConfig();
@@ -35,47 +35,132 @@ export async function createApp(): Promise<Application> {
 
   app.config = config;
 
-  // Register plugins via PluginManager (topological load order is resolved automatically)
-  const plugins: Array<{ cls: any; name: string; dependencies?: string[] }> = [
-    // Auth must be first — populates authManager and auth middleware before other plugins
-    { cls: AuthPlugin, name: 'auth' },
-    // AI plugin — wires LLMManager and AI engines early so other plugins can use them
-    { cls: AIPlugin, name: 'ai' },
-    // Core plugins (collection-manager must be loaded before everything else)
+  const edition = config.edition;
+
+  // 1. Community Edition (CE) Baseline Plugins: Lightweight, single-user admin, blueprint & semantic AI
+  const cePlugins: Array<{ cls: any; name: string; dependencies?: string[] }> = [
     { cls: CollectionManagerPlugin, name: 'collection-manager' },
     { cls: UsersPlugin, name: 'users', dependencies: ['collection-manager'] },
-    { cls: AclPlugin, name: 'acl', dependencies: ['collection-manager', 'users'] },
+    { cls: AuthPlugin, name: 'auth', dependencies: ['users'] },
+    { cls: AIPlugin, name: 'ai' },
     { cls: UiSchemaStoragePlugin, name: 'ui-schema-storage', dependencies: ['collection-manager'] },
     { cls: FileManagerPlugin, name: 'file-manager', dependencies: ['collection-manager'] },
     { cls: SystemSettingsPlugin, name: 'system-settings', dependencies: ['collection-manager'] },
     { cls: LocalizationPlugin, name: 'localization', dependencies: ['collection-manager'] },
+    { cls: ThemeEditorPlugin, name: 'theme-editor', dependencies: ['system-settings'] },
+  ];
+
+  // 2. Enterprise Edition (EE) Extensions: Multi-user ACL, Audit logs, Workflow approvals, Connectors
+  const eePlugins: Array<{ cls: any; name: string; dependencies?: string[] }> = [
+    { cls: AclPlugin, name: 'acl', dependencies: ['collection-manager', 'users'] },
     { cls: NotificationPlugin, name: 'notification', dependencies: ['collection-manager', 'users'] },
     { cls: WorkflowPlugin, name: 'workflow', dependencies: ['collection-manager'] },
-    // Advanced plugins
+    { cls: AuditLogPlugin, name: 'audit-log', dependencies: ['collection-manager', 'users'] },
     { cls: DataVisualizationPlugin, name: 'data-visualization', dependencies: ['collection-manager'] },
     { cls: ImportExportPlugin, name: 'import-export', dependencies: ['collection-manager'] },
     { cls: BackupRestorePlugin, name: 'backup-restore', dependencies: ['collection-manager'] },
-    { cls: AuditLogPlugin, name: 'audit-log', dependencies: ['collection-manager', 'users'] },
     { cls: ApiDocPlugin, name: 'api-doc' },
-    { cls: ThemeEditorPlugin, name: 'theme-editor', dependencies: ['system-settings'] },
     { cls: PiPlugin, name: 'pi' },
     { cls: AppsPlugin, name: 'apps', dependencies: ['collection-manager', 'users', 'acl', 'pi'] },
   ];
 
-  for (const { cls, name, dependencies } of plugins) {
+  // Assemble plugin bundle according to target edition
+  const activePlugins = edition === 'ce'
+    ? cePlugins
+    : [...cePlugins, ...eePlugins];
+
+  for (const { cls, name, dependencies } of activePlugins) {
     app.registerPlugin(cls, { name, dependencies });
   }
 
-  // Register health check route before loading plugins
+  // Register health check and edition metadata routes before loading plugins
   app.use(async (ctx: any, next: any) => {
     if (ctx.path === '/api/health' && ctx.method === 'GET') {
       ctx.body = {
         status: 'ok',
         version: '0.1.0',
+        edition,
         uptime: Math.floor(process.uptime()),
       };
       return;
     }
+    if (ctx.path === '/api/edition' && ctx.method === 'GET') {
+      ctx.body = {
+        edition,
+        name: edition === 'ce' ? 'OpenARP Community Edition (开源社区版)' : edition === 'ee' ? 'OpenARP Enterprise Edition (商业企业版)' : 'OpenARP Cloud SaaS Edition (云端多租户版)',
+        features: {
+          singleUserMode: edition === 'ce',
+          multiUser: edition !== 'ce',
+          aclPolicy: edition !== 'ce',
+          auditLogs: edition !== 'ce',
+          externalDataConnectors: edition !== 'ce',
+          multiTenancy: edition === 'saas',
+        },
+      };
+      return;
+    }
+    if (ctx.path.startsWith('/api/ee/')) {
+      if (edition === 'ce') {
+        ctx.status = 403;
+        ctx.body = {
+          error: 'Enterprise Feature Required',
+          message: 'This capability requires OpenARP Enterprise Edition (EE). Switch or upgrade to unlock SAP/Yonyou connectors, multi-tenant governance, and marketplace packages.',
+        };
+        return;
+      }
+
+      // EE API Handlers (dynamic import by name so CE builds without ee/ present)
+      const importEe = (pkg: string): Promise<any> => import(pkg);
+
+      if (ctx.path === '/api/ee/sources' && ctx.method === 'GET') {
+        try {
+          const { ExternalDataConnector } = await importEe('@openarp-ee/connectors');
+          const connector = new ExternalDataConnector();
+          ctx.body = { data: connector.listSources() };
+        } catch (e: any) {
+          ctx.status = 500;
+          ctx.body = { error: e.message };
+        }
+        return;
+      }
+
+      if (ctx.path === '/api/ee/marketplace' && ctx.method === 'GET') {
+        try {
+          const { BlueprintMarketplace } = await importEe('@openarp-ee/marketplace');
+          const marketplace = new BlueprintMarketplace();
+          ctx.body = { data: marketplace.listPackages() };
+        } catch (e: any) {
+          ctx.status = 500;
+          ctx.body = { error: e.message };
+        }
+        return;
+      }
+
+      if (ctx.path === '/api/ee/security/org' && ctx.method === 'GET') {
+        try {
+          const { EnterpriseSecurityManager } = await importEe('@openarp-ee/security');
+          const sec = new EnterpriseSecurityManager();
+          ctx.body = { data: sec.getOrganizationHierarchy() };
+        } catch (e: any) {
+          ctx.status = 500;
+          ctx.body = { error: e.message };
+        }
+        return;
+      }
+
+      if (ctx.path === '/api/ee/governance/status' && ctx.method === 'GET') {
+        try {
+          const { TenantAgentGovernanceManager } = await importEe('@openarp-ee/governance');
+          const gov = new TenantAgentGovernanceManager();
+          ctx.body = { data: gov.getTenantPolicy('default') };
+        } catch (e: any) {
+          ctx.status = 500;
+          ctx.body = { error: e.message };
+        }
+        return;
+      }
+    }
+
     await next();
   });
 

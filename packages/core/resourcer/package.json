@@ -1,8 +1,8 @@
 {
-  "name": "@formai/resourcer",
+  "name": "@openarp/resourcer",
   "version": "0.1.0",
   "private": true,
-  "description": "Formai resource routing and REST API management",
+  "description": "OpenARP resource routing and REST API management",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -21,7 +21,7 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@formai/shared": "workspace:*",
+    "@openarp/shared": "workspace:*",
     "@koa/router": "^12.0.0",
     "koa": "^2.15.0"
   },

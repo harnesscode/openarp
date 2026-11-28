@@ -1,5 +1,8 @@
 import type { LLMManager } from '../llm/manager';
-import type { ExternalDataConnector } from '../connectors/external-data';
+
+export interface ExternalDataSourceConnector {
+  fetchData(sourceId: string): Promise<any>;
+}
 
 export interface DecisionConstraint {
   maxBudget?: number;
@@ -65,7 +68,7 @@ export class DecisionSimulationEngine {
   constructor(
     private llm?: LLMManager,
     private db?: any,
-    private externalConnector?: ExternalDataConnector
+    private externalConnector?: ExternalDataSourceConnector
   ) {}
 
   /**
@@ -100,14 +103,14 @@ export class DecisionSimulationEngine {
 
             if (hasAmount) {
               evidence.push({
-                metric: `${colName} 样本总金额`,
-                internalValue: `¥${sumAmount.toLocaleString()}`,
+                metric: `${colName} Sample Total Amount`,
+                internalValue: `$${sumAmount.toLocaleString()}`,
                 status: sumAmount > 0 ? 'normal' : 'warning',
               });
             } else {
               evidence.push({
-                metric: `${colName} 记录总量`,
-                internalValue: `${count} 条`,
+                metric: `${colName} Total Records`,
+                internalValue: `${count} records`,
                 status: count > 0 ? 'normal' : 'warning',
               });
             }
@@ -126,8 +129,8 @@ export class DecisionSimulationEngine {
           const data = await this.externalConnector.fetchData(srcId);
           externalInsights[srcId] = data;
           evidence.push({
-            metric: `外部市场指标 [${srcId}]`,
-            internalValue: '内部指标比照',
+            metric: `External Market Metric [${srcId}]`,
+            internalValue: 'Internal Baseline Comparison',
             externalBenchmark: JSON.stringify(data).slice(0, 100),
             status: 'normal',
           });
@@ -141,7 +144,7 @@ export class DecisionSimulationEngine {
     let llmReport: Partial<DecisionReport> | null = null;
     if (this.llm) {
       try {
-        const prompt = `You are the FormAI ARP Intelligent Decision & Strategy Simulation Engine.
+        const prompt = `You are the OpenARP ARP Intelligent Decision & Strategy Simulation Engine.
 Diagnose the following situation and simulate 3 alternative executable strategy scenarios with clear ROI and risk tradeoffs.
 
 User Business Goal: "${request.goal}"
@@ -156,7 +159,7 @@ Output a JSON object with:
   [
     {
       id: 'opt_conservative',
-      name: '稳健成本优化方案',
+      name: 'Conservative Cost Optimization Plan',
       type: 'conservative',
       description: '...',
       financialImpact: { estimatedRevenue: number, estimatedCost: number, netProfit: number, roi: number },
@@ -166,7 +169,7 @@ Output a JSON object with:
     },
     {
       id: 'opt_balanced',
-      name: '均衡精细化增长方案 (推荐)',
+      name: 'Balanced Precision Growth Plan (Recommended)',
       type: 'balanced',
       description: '...',
       financialImpact: { estimatedRevenue: number, estimatedCost: number, netProfit: number, roi: number },
@@ -176,7 +179,7 @@ Output a JSON object with:
     },
     {
       id: 'opt_aggressive',
-      name: '激进规模突破方案',
+      name: 'Aggressive Scale Expansion Plan',
       type: 'aggressive',
       description: '...',
       financialImpact: { estimatedRevenue: number, estimatedCost: number, netProfit: number, roi: number },
@@ -212,9 +215,9 @@ Respond with ONLY the JSON object.`;
     const scenarios: ScenarioOption[] = llmReport?.scenarios || [
       {
         id: 'opt_conservative',
-        name: '稳健防御与成本优化方案',
+        name: 'Conservative Defense & Cost Optimization Plan',
         type: 'conservative',
-        description: '聚焦既有资产提效，压缩非必要开支 15%，提升现金流安全性。',
+        description: 'Focus on existing asset efficiency, reduce non-essential expenses by 15%, and maximize cashflow security.',
         financialImpact: {
           estimatedRevenue: maxBudget * 1.2,
           estimatedCost: maxBudget * 0.3,
@@ -222,19 +225,19 @@ Respond with ONLY the JSON object.`;
           roi: 3.0,
         },
         riskScore: 0.18,
-        tradeoffs: ['风险极低', '增长速度相对较缓', '无法迅速抢占市场空白'],
+        tradeoffs: ['Minimal risk exposure', 'Slower growth trajectory', 'Inability to rapidly capture unaddressed market share'],
         actionSteps: [
           {
             actionType: 'notify',
-            description: '发送部门开支上限与审批收紧通知',
+            description: 'Dispatch department budget cap and spending tightening notice',
           },
         ],
       },
       {
         id: 'opt_balanced',
-        name: '均衡精细化经营方案 (推荐)',
+        name: 'Balanced Precision Operations Plan (Recommended)',
         type: 'balanced',
-        description: '优化核心漏斗转化率 8%，对高毛利品类追加定向预算，实现确定性增长。',
+        description: 'Optimize core funnel conversion by 8% and allocate targeted budget to high-margin categories for predictable growth.',
         financialImpact: {
           estimatedRevenue: maxBudget * 2.8,
           estimatedCost: maxBudget * 0.8,
@@ -242,23 +245,23 @@ Respond with ONLY the JSON object.`;
           roi: 2.5,
         },
         riskScore: 0.42,
-        tradeoffs: ['投资回报率均衡', '执行摩擦小', '兼顾现金流与增长动能'],
+        tradeoffs: ['Balanced return on investment', 'Low operational friction', 'Harmonizes cash reserves with expansion momentum'],
         actionSteps: [
           {
             actionType: 'trigger_workflow',
-            description: '触发高价值客户追加跟进自动化工作流',
+            description: 'Trigger automated follow-up workflow for high-value accounts',
           },
           {
             actionType: 'notify',
-            description: '向管理层与执行团队推送新一阶段关键指标目标卡',
+            description: 'Dispatch next-phase KPI target scorecards to executive and operations teams',
           },
         ],
       },
       {
         id: 'opt_aggressive',
-        name: '激进市场扩张与拉新方案',
+        name: 'Aggressive Market Acquisition Plan',
         type: 'aggressive',
-        description: '全量投放拉新渠道，前置补贴折扣 12%，迅速抢占同业市场份额。',
+        description: 'Full channel acquisition push with front-loaded 12% discounts to rapidly capture competitor market share.',
         financialImpact: {
           estimatedRevenue: maxBudget * 4.5,
           estimatedCost: maxBudget * 2.2,
@@ -266,12 +269,12 @@ Respond with ONLY the JSON object.`;
           roi: 1.05,
         },
         riskScore: 0.78,
-        tradeoffs: ['规模爆发快', '毛利受短期挤压', '需要较强团队交付承载力'],
+        tradeoffs: ['Rapid scale explosion', 'Short-term margin squeeze', 'Demands higher team delivery capacity'],
         actionSteps: [
           {
             actionType: 'create_record',
             targetCollection: request.collections[0],
-            description: '批量导入渠道意向客户并打标特殊优惠',
+            description: 'Batch-import channel prospect accounts with promotional tags',
           },
         ],
       },
@@ -286,16 +289,16 @@ Respond with ONLY the JSON object.`;
       createdAt: new Date(),
       diagnosis:
         llmReport?.diagnosis ||
-        `针对「${request.goal}」，根据多维内部数据图谱分析，当前业务承载力良好，但存在转化效率衰减与策略保守的问题，需要通过靶向激励与精细化运营破局。`,
+        `For goal "${request.goal}", multi-dimensional internal telemetry indicates solid operational capacity with conversion deceleration; targeted incentives and precision execution are required.`,
       evidence,
       scenarios,
       recommendedScenarioId: recommendedId,
       executiveSummary:
         llmReport?.executiveSummary ||
-        `建议采纳「${chosenScenario.name}」，预估净收益 ¥${chosenScenario.financialImpact.netProfit.toLocaleString()}（ROI: ${(chosenScenario.financialImpact.roi * 100).toFixed(0)}%），风险系数 ${chosenScenario.riskScore}，具备最佳的确定性与回报比。`,
+        `Recommended to adopt "${chosenScenario.name}", with projected net profit of $${chosenScenario.financialImpact.netProfit.toLocaleString()} (ROI: ${(chosenScenario.financialImpact.roi * 100).toFixed(0)}%), risk score ${chosenScenario.riskScore}, achieving optimal certainty-to-return ratio.`,
       approvalPayload: {
-        title: `ARP 智能决策审批：${chosenScenario.name}`,
-        summary: `目标：${request.goal}。预计净回报 ¥${chosenScenario.financialImpact.netProfit.toLocaleString()}。等待管理者一键批准生效。`,
+        title: `ARP Smart Decision Approval: ${chosenScenario.name}`,
+        summary: `Goal: ${request.goal}. Projected net profit: $${chosenScenario.financialImpact.netProfit.toLocaleString()}. Awaiting one-click executive authorization.`,
         recommendedActions: chosenScenario.actionSteps,
       },
     };

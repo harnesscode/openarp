@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AIMessage } from '@formai/shared';
+import type { AIMessage } from '@openarp/shared';
 import type { LLMManager } from './manager';
 
 /**

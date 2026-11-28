@@ -7,14 +7,14 @@ import {
   PlusOutlined, EditOutlined, DeleteOutlined, FileOutlined,
   FolderOutlined, LinkOutlined, HolderOutlined, ThunderboltOutlined,
 } from '@ant-design/icons';
-import { FormaiRobotIcon } from './FormaiRobotIcon';
+import { OpenarpRobotIcon } from './OpenarpRobotIcon';
 import type { DataNode } from 'antd/es/tree';
 
 const { Text } = Typography;
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = localStorage.getItem('formai_token');
+  const token = localStorage.getItem('openarp_token');
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
@@ -603,7 +603,7 @@ export function AppMenuDesigner({ appId, appName }: AppMenuDesignerProps) {
           Drag to reorder. Groups can contain child pages.
         </Text>
         <Space>
-          <Button icon={<FormaiRobotIcon />} size="small" type="primary" onClick={() => setAiModalOpen(true)} style={{ background: 'linear-gradient(135deg, #1677ff 0%, #722ed1 100%)', border: 'none' }}>
+          <Button icon={<OpenarpRobotIcon />} size="small" type="primary" onClick={() => setAiModalOpen(true)} style={{ background: 'linear-gradient(135deg, #1677ff 0%, #722ed1 100%)', border: 'none' }}>
             ✨ AI Generate Menus
           </Button>
           <Button icon={<PlusOutlined />} size="small" onClick={() => openCreateForParent(null)}>
@@ -648,7 +648,7 @@ export function AppMenuDesigner({ appId, appName }: AppMenuDesignerProps) {
       <Modal
         title={
           <Space>
-            <FormaiRobotIcon style={{ color: '#722ed1' }} />
+            <OpenarpRobotIcon style={{ color: '#722ed1' }} />
             <span>AI Menu &amp; Page Generator</span>
           </Space>
         }

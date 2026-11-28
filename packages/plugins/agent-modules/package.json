@@ -1,5 +1,5 @@
 {
-  "name": "@formai/plugin-agent-modules",
+  "name": "@openarp/plugin-agent-modules",
   "version": "0.1.0",
   "description": "High-order domain capability modules internalized from agent-native (Clips, Analytics, Forms, Brain, Copilot)",
   "main": "./dist/index.js",
@@ -19,10 +19,10 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@formai/ai": "workspace:*",
-    "@formai/database": "workspace:*",
-    "@formai/plugin": "workspace:*",
-    "@formai/shared": "workspace:*",
+    "@openarp/ai": "workspace:*",
+    "@openarp/database": "workspace:*",
+    "@openarp/plugin": "workspace:*",
+    "@openarp/shared": "workspace:*",
     "zod": "^3.23.0"
   },
   "devDependencies": {

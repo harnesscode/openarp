@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Plugin } from '../plugin';
 import { PluginManager } from '../plugin-manager';
 import { CircularDependencyError } from '../toposort';
-import type { PluginOptions } from '@formai/shared';
+import type { PluginOptions } from '@openarp/shared';
 
 // ---------------------------------------------------------------------------
 // Helpers

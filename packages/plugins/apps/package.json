@@ -1,7 +1,7 @@
 {
-  "name": "@formai/plugin-apps",
+  "name": "@openarp/plugin-apps",
   "version": "0.1.0",
-  "description": "App management plugin for Formai — enables multi-app platform with role-based menus",
+  "description": "App management plugin for OpenARP — enables multi-app platform with role-based menus",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -19,13 +19,13 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@formai/acl": "workspace:*",
-    "@formai/ai": "workspace:*",
-    "@formai/database": "workspace:*",
-    "@formai/plugin": "workspace:*",
-    "@formai/plugin-codex": "workspace:*",
-    "@formai/plugin-pi": "workspace:*",
-    "@formai/shared": "workspace:*",
+    "@openarp/acl": "workspace:*",
+    "@openarp/ai": "workspace:*",
+    "@openarp/database": "workspace:*",
+    "@openarp/plugin": "workspace:*",
+    "@openarp/plugin-codex": "workspace:*",
+    "@openarp/plugin-pi": "workspace:*",
+    "@openarp/shared": "workspace:*",
     "zod": "^3.23.0",
     "zod-to-json-schema": "^3.24.1"
   },

@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { uiSchemasCollection, uiSchemaVersionsCollection } from './collections/ui-schemas';
 import * as schemaActions from './actions/schemas';
 

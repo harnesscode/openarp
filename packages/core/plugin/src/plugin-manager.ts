@@ -1,4 +1,4 @@
-import { PluginOptions, PluginStatus } from '@formai/shared';
+import { PluginOptions, PluginStatus } from '@openarp/shared';
 import { Plugin } from './plugin';
 import { toposort } from './toposort';
 

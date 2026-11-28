@@ -26,10 +26,10 @@ export class IncrementalCompiler {
     const updatedPages: string[] = [];
     let addedFieldsCount = 0;
 
-    executionLogs.push(`[${new Date().toLocaleTimeString()}] 🚀 开始执行蓝图增量编译 (App: ${appId})`);
+    executionLogs.push(`[${new Date().toLocaleTimeString()}] 🚀 Initiating incremental blueprint compilation (App: ${appId})`);
 
     if (!diff.hasChanges) {
-      executionLogs.push(`[ℹ️ 增量比对] 蓝图无结构变更，跳过增量更新。`);
+      executionLogs.push(`[ℹ️ Diff Check] No structural blueprint diff detected. Skipping incremental update.`);
       return {
         appId,
         appliedAt: new Date(),
@@ -53,7 +53,7 @@ export class IncrementalCompiler {
           ? col.name
           : `app_${appId}_${col.name}`;
 
-        executionLogs.push(`[🗃️ 增量建表] 新增业务实体 "${col.title || col.name}" (${prefixedColName})`);
+        executionLogs.push(`[🗃️ Create Table] Added entity "${col.title || col.name}" (${prefixedColName})`);
 
         if (colRepo) {
           try {
@@ -105,7 +105,7 @@ export class IncrementalCompiler {
 
         if (colDiff.addedFields.length > 0) {
           executionLogs.push(
-            `[🔧 增量加列] 实体 "${prefixedColName}" 追加 ${colDiff.addedFields.length} 个字段: ${colDiff.addedFields.map((f) => f.name).join(', ')}`
+            `[🔧 Add Column] Entity "${prefixedColName}" appended ${colDiff.addedFields.length} field(s): ${colDiff.addedFields.map((f) => f.name).join(', ')}`
           );
 
           if (fieldsRepo) {
@@ -133,9 +133,9 @@ export class IncrementalCompiler {
           if (this.db?.syncCollection) {
             try {
               await this.db.syncCollection(prefixedColName, { alter: true });
-              executionLogs.push(`[✅ 物理表更新] 执行 ALTER TABLE 完成，保留既有数据行。`);
+              executionLogs.push(`[✅ Physical DDL] Executed ALTER TABLE successfully, preserving existing rows.`);
             } catch (err: any) {
-              executionLogs.push(`[⚠️ 物理表更新提示] ${err.message}`);
+              executionLogs.push(`[⚠️ Physical DDL Warning] ${err.message}`);
             }
           }
 
@@ -146,16 +146,16 @@ export class IncrementalCompiler {
       // 3. Hot-patch UI Schemas for modified/added pages
       if (uiSchemasRepo) {
         for (const p of diff.pages.modified) {
-          executionLogs.push(`[🎨 UI 热重载] 更新页面 "${p.title}" Schema 布局`);
+          executionLogs.push(`[🎨 UI Hot Reload] Updated page "${p.title}" schema layout`);
           updatedPages.push(p.title);
         }
         for (const p of diff.pages.added) {
-          executionLogs.push(`[🎨 UI 新建] 追加新页面 "${p.title}"`);
+          executionLogs.push(`[🎨 UI Hot Reload] Appended new page "${p.title}"`);
           updatedPages.push(p.title);
         }
       }
 
-      executionLogs.push(`[🎉 编译成功] 增量编译完成，应用已热重载。`);
+      executionLogs.push(`[🎉 Build Success] Incremental compilation finished; app hot reloaded.`);
 
       return {
         appId,
@@ -168,7 +168,7 @@ export class IncrementalCompiler {
         status: 'success',
       };
     } catch (err: any) {
-      executionLogs.push(`[❌ 编译中断] 增量执行异常: ${err.message}`);
+      executionLogs.push(`[❌ Build Aborted] Incremental execution error: ${err.message}`);
       return {
         appId,
         appliedAt: new Date(),

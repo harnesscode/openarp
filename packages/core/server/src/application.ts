@@ -3,10 +3,10 @@ import cors from '@koa/cors';
 import bodyParser from 'koa-bodyparser';
 import Router from '@koa/router';
 import { EventEmitter } from 'events';
-import { Database, DatabaseOptions } from '@formai/database';
-import { PluginManager } from '@formai/plugin';
-import { Resourcer } from '@formai/resourcer';
-import type { Plugin } from '@formai/plugin';
+import { Database, DatabaseOptions } from '@openarp/database';
+import { PluginManager } from '@openarp/plugin';
+import { Resourcer } from '@openarp/resourcer';
+import type { Plugin } from '@openarp/plugin';
 import { errorHandler } from './middleware/error-handler';
 import { actionParams } from './middleware/action-params';
 import './context'; // side-effect: extend Koa context types
@@ -39,7 +39,7 @@ export class Application extends EventEmitter {
 
     // Prevent uncaught exception crashes on emitted errors
     this.on('error', (err: any) => {
-      console.error('[Formai Server Error]', err);
+      console.error('[OpenARP Server Error]', err);
     });
 
     this.port = options.port ?? 3000;

@@ -1,7 +1,7 @@
 {
-  "name": "@formai/plugin-file-manager",
+  "name": "@openarp/plugin-file-manager",
   "version": "0.1.0",
-  "description": "File management plugin for Formai",
+  "description": "File management plugin for OpenARP",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -19,8 +19,8 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@formai/shared": "workspace:*",
-    "@formai/plugin": "workspace:*"
+    "@openarp/shared": "workspace:*",
+    "@openarp/plugin": "workspace:*"
   },
   "devDependencies": {
     "@types/koa": "^2.15.0",

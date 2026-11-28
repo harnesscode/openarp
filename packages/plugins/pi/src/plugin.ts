@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { PiAgentService } from './pi-service';
 
 export class PiPlugin extends Plugin {

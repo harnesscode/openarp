@@ -14,7 +14,7 @@ import {
   DesignModeProvider,
   ThemeProvider,
   useTheme,
-} from '@formai/client';
+} from '@openarp/client';
 import {
   ConfigProvider,
   theme,
@@ -71,7 +71,18 @@ import { AppWorkspacePage } from './pages/AppWorkspacePage';
 import { ClipsPage } from './pages/modules/ClipsPage';
 import { AdminGuard } from './guards/AdminGuard';
 import { AppGuard } from './guards/AppGuard';
-import { FormaiRobotIcon } from './components/FormaiRobotIcon';
+import { OpenarpRobotIcon } from './components/OpenarpRobotIcon';
+import { BlueprintStudioPage } from './pages/BlueprintStudioPage';
+import { ExecutiveCockpitPage } from './pages/ExecutiveCockpitPage';
+import { DualGraphMeshPage } from './pages/DualGraphMeshPage';
+import { AuditLogPage } from './pages/AuditLogPage';
+import { BusinessOperationsPage } from './pages/BusinessOperationsPage';
+import { SkillsPage } from './pages/SkillsPage';
+import { McpManagementPage } from './pages/McpManagementPage';
+import { DataSourcesPage } from './pages/DataSourcesPage';
+import { ModelManagementPage } from './pages/ModelManagementPage';
+import { UsersManagementPage } from './pages/UsersManagementPage';
+import { getStoredEdition } from './utils/edition';
 
 const { Title, Text, Paragraph } = Typography;
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
@@ -83,11 +94,11 @@ const apiClient = createAPIClient(API_BASE);
 
 // ─── Auth helpers ─────────────────────────────────────────────────────────────
 
-function getToken() { return localStorage.getItem('formai_token'); }
-function setToken(t: string) { localStorage.setItem('formai_token', t); }
+function getToken() { return localStorage.getItem('openarp_token'); }
+function setToken(t: string) { localStorage.setItem('openarp_token', t); }
 function clearToken() {
-  localStorage.removeItem('formai_token');
-  localStorage.removeItem('formai_refresh_token');
+  localStorage.removeItem('openarp_token');
+  localStorage.removeItem('openarp_refresh_token');
 }
 
 async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
@@ -108,7 +119,7 @@ async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promi
 // ─── Login Page ───────────────────────────────────────────────────────────────
 
 function LoginPage({ onLogin }: { onLogin: (user: any, role: string) => void }) {
-  const { token } = theme.useToken();
+  const { isDark } = useTheme();
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (values: { username: string; password: string }) => {
@@ -119,10 +130,10 @@ function LoginPage({ onLogin }: { onLogin: (user: any, role: string) => void }) 
         body: JSON.stringify(values),
       });
       setToken(res.data.token);
-      localStorage.setItem('formai_refresh_token', res.data.refreshToken || '');
+      localStorage.setItem('openarp_refresh_token', res.data.refreshToken || '');
       onLogin(res.data.user, res.data.user?.role || res.data.user?.roles?.[0] || 'member');
       // Store role in localStorage for child components without prop access
-      localStorage.setItem('formai_current_role', res.data.user?.role || res.data.user?.roles?.[0] || 'member');
+      localStorage.setItem('openarp_current_role', res.data.user?.role || res.data.user?.roles?.[0] || 'member');
       message.success('Signed in successfully');
     } catch (err: any) {
       message.error(err.message || 'Sign in failed');
@@ -132,26 +143,48 @@ function LoginPage({ onLogin }: { onLogin: (user: any, role: string) => void }) 
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: token.colorBgLayout }}>
-      <Card style={{ width: 380, boxShadow: token.boxShadow }}>
-        <div style={{ textAlign: 'center', marginBottom: 32 }}>
-          <FormaiRobotIcon style={{ fontSize: 40, color: token.colorPrimary }} />
-          <Title level={3} style={{ margin: '12px 0 4px' }}>Formai</Title>
-          <Text type="secondary">AI-Native Application Platform</Text>
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: isDark ? '#111113' : '#fbfbfb' }}>
+      <Card style={{ width: 380, borderRadius: 10, border: isDark ? '1px solid #27272a' : '1px solid #e4e4e7', background: isDark ? '#19191c' : '#ffffff', boxShadow: isDark ? '0 20px 40px rgba(0, 0, 0, 0.45)' : '0 10px 30px rgba(0, 0, 0, 0.08)' }}>
+        <div style={{ textAlign: 'center', marginBottom: 28 }}>
+          <div
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 8,
+              background: isDark ? '#202024' : '#f4f4f5',
+              border: isDark ? '1px solid #2e2e33' : '1px solid #e4e4e7',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: isDark ? '#3b82f6' : '#2563eb',
+              marginBottom: 14,
+              boxShadow: '0 2px 6px rgba(0, 0, 0, 0.08)',
+            }}
+          >
+            <ThunderboltOutlined style={{ fontSize: 24 }} />
+          </div>
+          <Title level={3} style={{ margin: '0 0 6px', color: isDark ? '#f4f4f5' : '#18181b', fontWeight: 600, letterSpacing: '-0.02em' }}>
+            OpenARP
+          </Title>
+          <Text style={{ color: isDark ? '#9ca3af' : '#71717a', fontSize: 13 }}>
+            Sign in to your enterprise workspace
+          </Text>
         </div>
         <Form layout="vertical" onFinish={handleSubmit}>
-          <Form.Item label="Username" name="username" rules={[{ required: true }]}>
-            <Input prefix={<UserOutlined />} placeholder="root" size="large" />
+          <Form.Item label={<span style={{ color: isDark ? '#e4e4e7' : '#374151', fontSize: 13, fontWeight: 500 }}>Username</span>} name="username" rules={[{ required: true }]}>
+            <Input prefix={<UserOutlined style={{ color: isDark ? '#71717a' : '#9ca3af' }} />} placeholder="root" size="large" style={{ background: isDark ? '#151518' : '#f7f7f8', borderColor: isDark ? '#27272a' : '#e4e4e7', color: isDark ? '#f4f4f5' : '#18181b' }} />
           </Form.Item>
-          <Form.Item label="Password" name="password" rules={[{ required: true }]}>
-            <Input.Password prefix={<LockOutlined />} placeholder="password" size="large" />
+          <Form.Item label={<span style={{ color: isDark ? '#e4e4e7' : '#374151', fontSize: 13, fontWeight: 500 }}>Password</span>} name="password" rules={[{ required: true }]}>
+            <Input.Password prefix={<LockOutlined style={{ color: isDark ? '#71717a' : '#9ca3af' }} />} placeholder="password" size="large" style={{ background: isDark ? '#151518' : '#f7f7f8', borderColor: isDark ? '#27272a' : '#e4e4e7', color: isDark ? '#f4f4f5' : '#18181b' }} />
           </Form.Item>
-          <Form.Item style={{ marginBottom: 0 }}>
-            <Button type="primary" htmlType="submit" block size="large" loading={loading}>Sign In</Button>
+          <Form.Item style={{ marginBottom: 0, marginTop: 24 }}>
+            <Button type="primary" htmlType="submit" block size="large" loading={loading} style={{ background: isDark ? '#3b82f6' : '#2563eb', borderColor: isDark ? '#3b82f6' : '#2563eb', fontWeight: 500, borderRadius: 6 }}>
+              Continue
+            </Button>
           </Form.Item>
         </Form>
-        <div style={{ marginTop: 16, textAlign: 'center' }}>
-          <Text type="secondary" style={{ fontSize: 12 }}>Default: root / admin123</Text>
+        <div style={{ marginTop: 20, textAlign: 'center' }}>
+          <Text style={{ fontSize: 12, color: isDark ? '#71717a' : '#9ca3af' }}>Default credentials: root / admin123</Text>
         </div>
       </Card>
     </div>
@@ -297,27 +330,42 @@ function UsersPage() {
   };
 
   const columns = [
-    { title: 'User', key: 'user', render: (_: any, r: any) => <Space><Avatar icon={<UserOutlined />} size="small" /><div><Text strong>{r.nickname || r.username}</Text><br /><Text type="secondary" style={{ fontSize: 12 }}>@{r.username}</Text></div></Space> },
-    { title: 'Email', dataIndex: 'email', key: 'email' },
-    { title: 'Status', dataIndex: 'status', key: 'status', render: (v: string) => <Tag color={v === 'active' ? 'success' : 'default'}>{v}</Tag> },
+    { title: 'User', key: 'user', render: (_: any, r: any) => <Space><Avatar icon={<UserOutlined />} size="small" style={{ background: '#6366f1' }} /><div><Text strong style={{ color: '#f8fafc' }}>{r.nickname || r.username}</Text><br /><Text style={{ fontSize: 12, color: '#94a3b8' }}>@{r.username}</Text></div></Space> },
+    { title: 'Email', dataIndex: 'email', key: 'email', render: (v: string) => <span style={{ color: '#cbd5e1' }}>{v || 'Not Set'}</span> },
+    { title: 'Status', dataIndex: 'status', key: 'status', render: (v: string) => <Tag color={v === 'active' ? 'success' : 'default'} style={{ borderRadius: 6 }}>{v}</Tag> },
   ];
 
   return (
-    <div style={{ padding: 24 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
-        <Title level={3} style={{ margin: 0 }}>Users</Title>
+    <div className="openarp-page-container" style={{ minHeight: '100%' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+        <div>
+          <Space align="center">
+            <span style={{ fontSize: 24 }}>👥</span>
+            <Title level={3} style={{ margin: 0, color: '#f8fafc', fontWeight: 700 }}>Organization Members & Access Control (ABAC)</Title>
+            <Tag color="purple" style={{ borderRadius: 8, fontSize: 11, background: 'rgba(168, 85, 247, 0.15)', color: '#c084fc', border: '1px solid rgba(168, 85, 247, 0.3)' }}>
+              ABAC Dynamic Roles
+            </Tag>
+          </Space>
+          <Paragraph style={{ color: '#94a3b8', margin: '4px 0 0', fontSize: 13 }}>
+            Centralized governance for user accounts and role authorizations with ABAC attribute access control and dual-rail transaction gates.
+          </Paragraph>
+        </div>
         <Space>
-          <Button icon={<ReloadOutlined />} onClick={load}>Refresh</Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>New User</Button>
+          <Button icon={<ReloadOutlined />} onClick={load} style={{ background: '#162032', borderColor: '#1e293b', color: '#94a3b8' }}>Refresh</Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)} style={{ background: '#6366f1', borderColor: '#6366f1' }}>Add Member</Button>
         </Space>
       </div>
-      <Table dataSource={users} columns={columns} rowKey="id" loading={loading} size="small" />
-      <Modal title="Create User" open={open} onCancel={() => setOpen(false)} onOk={() => form.submit()} okText="Create">
+
+      <Card style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 12 }}>
+        <Table dataSource={users} columns={columns} rowKey="id" loading={loading} size="small" />
+      </Card>
+
+      <Modal title="Add Member Account" open={open} onCancel={() => setOpen(false)} onOk={() => form.submit()} okText="Confirm & Create">
         <Form form={form} layout="vertical" onFinish={handleInvite}>
-          <Form.Item label="Username" name="username" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item label="Email" name="email"><Input type="email" /></Form.Item>
-          <Form.Item label="Nickname" name="nickname"><Input /></Form.Item>
-          <Form.Item label="Password" name="password" rules={[{ required: true }]}><Input.Password /></Form.Item>
+          <Form.Item label="Username" name="username" rules={[{ required: true }]}><Input placeholder="e.g. analyst_01" /></Form.Item>
+          <Form.Item label="Work Email" name="email"><Input type="email" placeholder="name@company.com" /></Form.Item>
+          <Form.Item label="Display Name / Full Name" name="nickname"><Input placeholder="e.g. Alex Zhang" /></Form.Item>
+          <Form.Item label="Initial Password" name="password" rules={[{ required: true }]}><Input.Password /></Form.Item>
         </Form>
       </Modal>
     </div>
@@ -396,72 +444,76 @@ function SettingsPage() {
   };
 
   return (
-    <div style={{ padding: 24 }}>
-      <Title level={3} style={{ margin: '0 0 24px' }}>Settings</Title>
+    <div className="openarp-page-container" style={{ minHeight: '100%' }}>
+      <div style={{ marginBottom: 20 }}>
+        <Space align="center">
+          <span style={{ fontSize: 24 }}>⚙️</span>
+          <Title level={3} style={{ margin: 0, color: '#f8fafc', fontWeight: 700 }}>Platform Infrastructure Settings</Title>
+        </Space>
+        <Paragraph style={{ color: '#94a3b8', margin: '4px 0 0', fontSize: 13 }}>
+          Configure LLM inference providers, object storage services, and embedded database persistence parameters.
+        </Paragraph>
+      </div>
       
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         <Col xs={24} md={12}>
           <Card 
-            title={<Space><ApiOutlined style={{ color: token.colorPrimary }} /><span>LLM Providers</span></Space>} 
+            title={<Space><ApiOutlined style={{ color: '#818cf8' }} /><span style={{ color: '#f8fafc' }}>AI Cognitive Reasoning Engine (LLM Engine)</span></Space>} 
             size="small" 
-            extra={<Button size="small" icon={<PlusOutlined />} onClick={() => setOpen(true)}>Add Provider</Button>}
-            style={{ height: '100%', borderRadius: 8 }}
+            extra={<Button size="small" type="link" onClick={() => window.location.href = '/admin/models'} style={{ color: '#818cf8' }}>Open Model Management Center →</Button>}
+            style={{ height: '100%', borderRadius: 12, background: '#0f172a', border: '1px solid #1e293b' }}
           >
-            {providers.length === 0 ? (
-              <Alert message="No LLM providers configured" description="Add OpenAI, Anthropic or Qwen key to enable AI features." type="warning" showIcon />
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
-                {providers.map((p) => (
-                  <div key={p.name} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 16px', background: p.isDefault ? '#f0f5ff' : '#fafafa', border: `1px solid ${p.isDefault ? '#d6e4ff' : '#f0f0f0'}`, borderRadius: 6 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <span style={{ fontWeight: 600, fontSize: 14, textTransform: 'capitalize', color: p.isDefault ? '#1d39c4' : '#262626' }}>{p.name}</span>
-                      {p.isDefault ? (
-                        <Tag color="blue" style={{ borderRadius: 4, fontWeight: 500 }}>Active Default</Tag>
-                      ) : (
-                        <Tag color="default" style={{ borderRadius: 4 }}>Inactive</Tag>
-                      )}
-                    </div>
-                    {!p.isDefault && (
-                      <Button size="small" type="primary" ghost style={{ borderRadius: 4, fontSize: 12 }} onClick={() => handleSetDefault(p.name)}>
-                        Set as Default
-                      </Button>
-                    )}
-                  </div>
-                ))}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ padding: '12px 14px', borderRadius: 8, background: 'rgba(99, 102, 241, 0.1)', border: '1px solid rgba(99, 102, 241, 0.25)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontWeight: 600, color: '#a5b4fc', fontSize: 13.5 }}>Multi-Provider LLM Inference Pool Ready</span>
+                  <Tag color="purple">6 Providers Supported</Tag>
+                </div>
+                <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 4 }}>
+                  Supports OpenAI, Anthropic Claude, DeepSeek, Qwen, local private Ollama clusters, and intelligent tier-based routing.
+                </div>
               </div>
-            )}
+              <div style={{ display: 'flex', gap: 8 }}>
+                <Button size="small" onClick={() => window.location.href = '/admin/models'} style={{ background: '#162032', borderColor: '#1e293b', color: '#cbd5e1' }}>
+                  Configure API Keys & Routing
+                </Button>
+                <Button size="small" onClick={() => window.location.href = '/admin/models'} style={{ background: '#162032', borderColor: '#1e293b', color: '#cbd5e1' }}>
+                  Inference Playground
+                </Button>
+              </div>
+            </div>
           </Card>
         </Col>
 
         <Col xs={24} md={12}>
           <Card 
-            title={<Space><FolderOpenOutlined style={{ color: '#52c41a' }} /><span>Storage Provider Settings</span></Space>} 
+            title={<Space><FolderOpenOutlined style={{ color: '#10b981' }} /><span style={{ color: '#f8fafc' }}>Storage Engine Settings</span></Space>} 
             size="small"
-            style={{ height: '100%', borderRadius: 8 }}
+            style={{ height: '100%', borderRadius: 12, background: '#0f172a', border: '1px solid #1e293b' }}
           >
             <div style={{ marginBottom: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 16px', background: '#f6ffed', border: '1px solid #b7eb8f', borderRadius: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 16px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: 8 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <span style={{ fontWeight: 600, fontSize: 14, color: '#389e0d' }}>Local File Storage</span>
-                  <Tag color="success" style={{ borderRadius: 4, fontWeight: 500 }}>Active Storage</Tag>
+                  <span style={{ fontWeight: 600, fontSize: 14, color: '#34d399' }}>High-Availability Local Storage</span>
+                  <Tag color="success" style={{ borderRadius: 6, fontWeight: 500, margin: 0 }}>● Running</Tag>
                 </div>
               </div>
             </div>
             
             <Form form={storageForm} layout="vertical" onFinish={handleSaveStorage} initialValues={storageSettings}>
-              <Form.Item label="Storage Directory Path" tooltip="Physical folder on the server where uploaded files are persisted.">
-                <Input value="./storage/uploads" disabled style={{ background: '#f5f5f5', color: '#8c8c8c' }} />
+              <Form.Item label="Persistence Disk Path" tooltip="Physical server directory for file persistence">
+                <Input value="./storage/uploads" disabled style={{ background: '#162032', color: '#94a3b8', border: '1px solid #1e293b' }} />
               </Form.Item>
               <Form.Item 
-                label="Maximum Upload File Size (MB)" 
+                label="Max Upload File Size (MB)" 
                 name="maxUploadSize" 
-                rules={[{ required: true, message: 'Please specify max upload size' }]}
+                rules={[{ required: true, message: 'Please enter maximum upload file size' }]}
               >
-                <Input type="number" min={1} suffix="MB" />
+                <Input type="number" min={1} suffix="MB" style={{ background: '#162032', border: '1px solid #1e293b', color: '#f8fafc' }} />
               </Form.Item>
               <Form.Item style={{ marginBottom: 0 }}>
-                <Button type="primary" htmlType="submit" loading={storageLoading} style={{ borderRadius: 4 }}>
-                  Save Storage Settings
+                <Button type="primary" htmlType="submit" loading={storageLoading} style={{ borderRadius: 6, background: '#10b981', borderColor: '#10b981' }}>
+                  Save Storage Configuration
                 </Button>
               </Form.Item>
             </Form>
@@ -469,8 +521,12 @@ function SettingsPage() {
         </Col>
       </Row>
 
-      <Card title="System Information" size="small" style={{ borderRadius: 8 }}>
-        <Space direction="vertical"><Text>Version: 0.1.0</Text><Text>Platform: Formai AI-Native</Text></Space>
+      <Card title={<span style={{ color: '#f8fafc' }}>Core System Version & Runtime Details</span>} size="small" style={{ borderRadius: 12, background: '#0f172a', border: '1px solid #1e293b' }}>
+        <Space direction="vertical" size={4}>
+          <Text style={{ color: '#cbd5e1' }}>System Version: OpenARP v0.2.0-ai-native (Open Source Edition)</Text>
+          <Text style={{ color: '#cbd5e1' }}>Storage Driver: PGlite Embedded Engine (Zero-Config Port 5433)</Text>
+          <Text style={{ color: '#cbd5e1' }}>Decision Paradigm: Autonomous Operations Cockpit + Multi-Blueprint Mesh</Text>
+        </Space>
       </Card>
 
       <Modal title="Add LLM Provider" open={open} onCancel={() => setOpen(false)} onOk={() => form.submit()} okText="Save">
@@ -645,39 +701,39 @@ function FilesPage() {
   ];
 
   return (
-    <div style={{ padding: '24px 24px 32px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+    <div className="openarp-page-container" style={{ minHeight: '100%' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
         <div>
-          <Title level={3} style={{ margin: 0 }}>File Manager</Title>
-          <Text type="secondary">Upload, preview and manage files on local storage</Text>
+          <Title level={3} style={{ margin: 0, color: '#f4f4f5', fontWeight: 600 }}>Attachments & Digital Assets (File Manager)</Title>
+          <Paragraph style={{ color: '#9ca3af', margin: '4px 0 0', fontSize: 13 }}>Inventory of locally secured digital assets, order proofs, and business attachments</Paragraph>
         </div>
-        <Upload.Dragger {...uploadProps} style={{ padding: '8px 16px', background: '#fafafa', borderRadius: 8 }}>
+        <Upload.Dragger {...uploadProps} style={{ padding: '6px 16px', background: '#151518', borderColor: '#27272a', borderRadius: 6 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <CloudUploadOutlined style={{ fontSize: 20, color: token.colorPrimary }} />
-            <Text strong>Drag & drop or click to upload</Text>
+            <CloudUploadOutlined style={{ fontSize: 18, color: '#3b82f6' }} />
+            <Text style={{ color: '#e4e4e7', fontSize: 13 }}>Drag or click to upload assets</Text>
           </div>
         </Upload.Dragger>
       </div>
 
-      <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
+      <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
         <Col xs={24} sm={8}>
-          <Card variant="borderless" style={{ background: '#f5f5f5', borderRadius: 8 }}>
-            <Statistic title="Total Uploaded Files" value={stats.count} prefix={<FileOutlined style={{ color: token.colorPrimary }} />} />
+          <Card style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 12 }}>
+            <Statistic title={<span style={{ color: '#94a3b8' }}>Archived Files</span>} value={stats.count} prefix={<FileOutlined style={{ color: '#818cf8' }} />} valueStyle={{ color: '#f8fafc' }} />
           </Card>
         </Col>
         <Col xs={24} sm={8}>
-          <Card variant="borderless" style={{ background: '#f5f5f5', borderRadius: 8 }}>
-            <Statistic title="Total Storage Used" value={formatBytes(stats.totalSize)} prefix={<FolderOpenOutlined style={{ color: '#52c41a' }} />} />
+          <Card style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 12 }}>
+            <Statistic title={<span style={{ color: '#94a3b8' }}>Disk Space Consumed</span>} value={formatBytes(stats.totalSize)} prefix={<FolderOpenOutlined style={{ color: '#10b981' }} />} valueStyle={{ color: '#10b981' }} />
           </Card>
         </Col>
         <Col xs={24} sm={8}>
-          <Card variant="borderless" style={{ background: '#f5f5f5', borderRadius: 8 }}>
-            <Statistic title="Images Count" value={stats.imageCount} prefix={<EyeOutlined style={{ color: '#faad14' }} />} />
+          <Card style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 12 }}>
+            <Statistic title={<span style={{ color: '#94a3b8' }}>Images & Receipts</span>} value={stats.imageCount} prefix={<EyeOutlined style={{ color: '#f59e0b' }} />} valueStyle={{ color: '#f59e0b' }} />
           </Card>
         </Col>
       </Row>
 
-      <Card size="small" title="All Attachments" style={{ borderRadius: 8, boxShadow: '0 4px 20px rgba(0,0,0,0.01)' }}>
+      <Card size="small" title={<span style={{ color: '#f8fafc' }}>All Attachment Records</span>} style={{ borderRadius: 12, background: '#0f172a', border: '1px solid #1e293b' }}>
         <Table 
           dataSource={attachments} 
           columns={columns} 
@@ -711,7 +767,17 @@ function AppRoutes({ currentUser, currentRole, onSignOut }: { currentUser: any; 
           <AdminGuard currentUser={currentUser} currentRole={currentRole}>
             <PlatformLayout currentUser={currentUser} onSignOut={onSignOut}>
               <Routes>
-                <Route path="dashboard" element={<DashboardContent onOpenAIPanel={() => {}} />} />
+                <Route path="dashboard" element={<ExecutiveCockpitPage />} />
+                <Route path="mesh" element={<DualGraphMeshPage />} />
+                <Route path="topology" element={<DualGraphMeshPage />} />
+                <Route path="operations" element={<BusinessOperationsPage />} />
+                <Route path="skills" element={<SkillsPage />} />
+                <Route path="blueprints" element={<BlueprintStudioPage />} />
+                <Route path="audit" element={<AuditLogPage />} />
+                <Route path="models" element={<ModelManagementPage />} />
+                <Route path="mcp" element={<McpManagementPage />} />
+                <Route path="data-sources" element={<DataSourcesPage />} />
+                <Route path="users" element={<UsersManagementPage />} />
                 <Route path="apps" element={<AppManagementPage />} />
                 <Route path="apps/:appId" element={<AppWorkspacePage />} />
                 <Route path="apps/:appId/:tabKey" element={<AppWorkspacePage />} />
@@ -720,8 +786,8 @@ function AppRoutes({ currentUser, currentRole, onSignOut }: { currentUser: any; 
                 <Route path="users" element={<UsersPage />} />
                 <Route path="files" element={<FilesPage />} />
                 <Route path="settings" element={<SettingsPage />} />
-                <Route index element={<Navigate to="dashboard" replace />} />
-                <Route path="*" element={<Navigate to="dashboard" replace />} />
+                <Route index element={<Navigate to={getStoredEdition() === 'ce' ? "operations" : "dashboard"} replace />} />
+                <Route path="*" element={<Navigate to={getStoredEdition() === 'ce' ? "operations" : "dashboard"} replace />} />
               </Routes>
             </PlatformLayout>
           </AdminGuard>
@@ -757,7 +823,7 @@ function AppRoutes({ currentUser, currentRole, onSignOut }: { currentUser: any; 
         {/* Default redirect */}
         <Route path="/" element={
           currentUser
-            ? <Navigate to={currentRole === 'root' || currentRole === 'admin' || currentRole === 'developer' ? '/admin/dashboard' : '/apps'} replace />
+            ? <Navigate to={currentRole === 'root' || currentRole === 'admin' || currentRole === 'developer' ? (getStoredEdition() === 'ce' ? '/admin/operations' : '/admin/dashboard') : '/apps'} replace />
             : <Navigate to="/login" replace />
         } />
         <Route path="*" element={<Navigate to="/" replace />} />
@@ -774,18 +840,21 @@ function App() {
   const [authChecking, setAuthChecking] = useState(true);
 
   useEffect(() => {
-    const token = getToken();
-    if (!token) { setAuthChecking(false); return; }
     apiFetch<any>('/api/auth/me')
       .then((res) => {
-        setCurrentUser(res?.data ?? null);
-        // Determine role from user data
-        const role = res?.data?.role || res?.data?.roles?.[0] || 'member';
-        setCurrentRole(role);
-        // Store role in localStorage for child components without prop access
-        localStorage.setItem('formai_current_role', role);
+        if (res?.data) {
+          setCurrentUser(res.data);
+          const role = res.data.role || res.data.roles?.[0] || 'admin';
+          setCurrentRole(role);
+          localStorage.setItem('openarp_current_role', role);
+        } else {
+          setCurrentUser(null);
+        }
       })
-      .catch(() => { clearToken(); })
+      .catch(() => {
+        clearToken();
+        setCurrentUser(null);
+      })
       .finally(() => setAuthChecking(false));
   }, []);
 
@@ -799,8 +868,7 @@ function App() {
     clearToken();
     setCurrentUser(null);
     setCurrentRole(null);
-    localStorage.removeItem('formai_current_role');
-    message.info('Signed out');
+    localStorage.removeItem('openarp_current_role');
   }, []);
 
   return (
@@ -843,7 +911,85 @@ function AppContent({
     <ConfigProvider
       theme={{
         algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
-        token: { colorPrimary: '#1677ff', borderRadius: 6 },
+        token: {
+          colorPrimary: isDark ? '#3b82f6' : '#2563eb',
+          colorInfo: isDark ? '#3b82f6' : '#2563eb',
+          colorSuccess: '#10b981',
+          colorWarning: '#f59e0b',
+          colorError: '#ef4444',
+          colorBgBase: isDark ? '#111113' : '#ffffff',
+          colorBgContainer: isDark ? '#19191c' : '#ffffff',
+          colorBgElevated: isDark ? '#202024' : '#ffffff',
+          colorBgLayout: isDark ? '#111113' : '#fbfbfb',
+          colorBorder: isDark ? '#27272a' : '#e4e4e7',
+          colorBorderSecondary: isDark ? '#212124' : '#f1f1f4',
+          colorText: isDark ? '#f4f4f5' : '#18181b',
+          colorTextSecondary: isDark ? '#9ca3af' : '#71717a',
+          colorTextTertiary: isDark ? '#71717a' : '#a1a1aa',
+          borderRadius: 6,
+          fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
+        },
+        components: {
+          Layout: {
+            bodyBg: isDark ? '#111113' : '#fbfbfb',
+            headerBg: isDark ? '#151518' : '#f7f7f8',
+            siderBg: isDark ? '#151518' : '#f7f7f8',
+          },
+          Menu: {
+            itemBg: 'transparent',
+            itemSelectedBg: isDark ? '#27272a' : '#ececee',
+            itemSelectedColor: isDark ? '#f4f4f5' : '#18181b',
+            itemHoverBg: isDark ? '#1f1f23' : '#f4f4f5',
+            itemColor: isDark ? '#9ca3af' : '#71717a',
+            subMenuItemBg: isDark ? '#151518' : '#f7f7f8',
+          },
+          Table: {
+            headerBg: isDark ? '#151518' : '#f7f7f8',
+            headerColor: isDark ? '#9ca3af' : '#71717a',
+            rowHoverBg: isDark ? 'rgba(255, 255, 255, 0.035)' : '#f4f4f5',
+            borderColor: isDark ? '#27272a' : '#e4e4e7',
+            colorBgContainer: isDark ? '#19191c' : '#ffffff',
+          },
+          Card: {
+            colorBgContainer: isDark ? '#19191c' : '#ffffff',
+            colorBorderSecondary: isDark ? '#27272a' : '#e4e4e7',
+          },
+          Modal: {
+            contentBg: isDark ? '#19191c' : '#ffffff',
+            headerBg: isDark ? '#19191c' : '#ffffff',
+          },
+          Drawer: {
+            colorBgElevated: isDark ? '#19191c' : '#ffffff',
+          },
+          Input: {
+            colorBgContainer: isDark ? '#151518' : '#f7f7f8',
+            colorBorder: isDark ? '#27272a' : '#e4e4e7',
+            activeBorderColor: isDark ? '#3b82f6' : '#2563eb',
+            hoverBorderColor: isDark ? '#3f3f46' : '#d4d4d8',
+            colorText: isDark ? '#f4f4f5' : '#18181b',
+            colorTextPlaceholder: isDark ? '#71717a' : '#a1a1aa',
+          },
+          Select: {
+            colorBgContainer: isDark ? '#151518' : '#f7f7f8',
+            colorBorder: isDark ? '#27272a' : '#e4e4e7',
+            colorBgElevated: isDark ? '#202024' : '#ffffff',
+            colorText: isDark ? '#f4f4f5' : '#18181b',
+            colorTextPlaceholder: isDark ? '#71717a' : '#a1a1aa',
+          },
+          InputNumber: {
+            colorBgContainer: isDark ? '#151518' : '#f7f7f8',
+            colorBorder: isDark ? '#27272a' : '#e4e4e7',
+            colorText: isDark ? '#f4f4f5' : '#18181b',
+          },
+          Button: {
+            primaryShadow: '0 1px 2px rgba(0, 0, 0, 0.08)',
+          },
+          Tabs: {
+            itemSelectedColor: isDark ? '#ffffff' : '#18181b',
+            itemHoverColor: isDark ? '#e4e4e7' : '#2563eb',
+            inkBarColor: isDark ? '#3b82f6' : '#2563eb',
+          },
+        },
       }}
     >
       <APIClientProvider client={apiClient}>

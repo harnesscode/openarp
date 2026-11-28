@@ -3,7 +3,9 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ES2022"],
+    "lib": [
+      "ES2022"
+    ],
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
@@ -15,18 +17,43 @@
     "sourceMap": true,
     "composite": true,
     "paths": {
-      "@formai/database": ["./packages/core/database/src"],
-      "@formai/server": ["./packages/core/server/src"],
-      "@formai/client": ["./packages/core/client/src"],
-      "@formai/schema-engine": ["./packages/core/schema-engine/src"],
-      "@formai/ai": ["./packages/core/ai/src"],
-      "@formai/acl": ["./packages/core/acl/src"],
-      "@formai/auth": ["./packages/core/auth/src"],
-      "@formai/resourcer": ["./packages/core/resourcer/src"],
-      "@formai/plugin": ["./packages/core/plugin/src"],
-      "@formai/shared": ["./packages/core/shared/src"],
-      "@formai/sdk": ["./packages/core/sdk/src"]
+      "@openarp/database": [
+        "./packages/core/database/src"
+      ],
+      "@openarp/server": [
+        "./packages/core/server/src"
+      ],
+      "@openarp/client": [
+        "./packages/core/client/src"
+      ],
+      "@openarp/schema-engine": [
+        "./packages/core/schema-engine/src"
+      ],
+      "@openarp/ai": [
+        "./packages/core/ai/src"
+      ],
+      "@openarp/acl": [
+        "./packages/core/acl/src"
+      ],
+      "@openarp/auth": [
+        "./packages/core/auth/src"
+      ],
+      "@openarp/resourcer": [
+        "./packages/core/resourcer/src"
+      ],
+      "@openarp/plugin": [
+        "./packages/core/plugin/src"
+      ],
+      "@openarp/shared": [
+        "./packages/core/shared/src"
+      ],
+      "@openarp/sdk": [
+        "./packages/core/sdk/src"
+      ]
     }
   },
-  "exclude": ["node_modules", "dist"]
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
 }

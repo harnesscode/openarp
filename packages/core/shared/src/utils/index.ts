@@ -1,5 +1,5 @@
-export const FORMAI_VERSION: string = '0.1.0';
-export const FORMAI_NAME: string = 'Formai';
+export const OPENARP_VERSION: string = '0.1.0';
+export const OPENARP_NAME: string = 'OpenARP';
 
 export type DeepPartial<T> = { [P in keyof T]?: T[P] extends object ? DeepPartial<T[P]> : T[P] };
 

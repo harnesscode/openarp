@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { AgentRuntime } from '../agent/runtime';
 import { LLMManager } from '../llm/manager';
 import { MockLLMProvider } from '../llm/providers/mock';
-import type { AIAgent, AIMessage, ToolCall } from '@formai/shared';
+import type { AIAgent, AIMessage, ToolCall } from '@openarp/shared';
 
 const TEST_AGENT: AIAgent = {
   id: 'test-agent',

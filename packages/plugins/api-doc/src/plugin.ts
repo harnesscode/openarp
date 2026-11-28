@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { specAction } from './actions/spec';
 import { uiAction } from './actions/ui';
 

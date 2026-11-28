@@ -1,4 +1,4 @@
-import { CollectionOptions } from '@formai/shared';
+import { CollectionOptions } from '@openarp/shared';
 
 /**
  * Service responsible for rebuilding the in-memory Collection registry from

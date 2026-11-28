@@ -1,62 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  ExternalDataConnector,
   DecisionSimulationEngine,
   ProactiveAgentManager,
   ApprovalManager,
 } from '../index';
-
-describe('External Data Twin Graph Connector (ARP 2.2)', () => {
-  it('initializes with default industry data feeds', () => {
-    const connector = new ExternalDataConnector();
-    const sources = connector.listSources();
-    expect(sources.length).toBeGreaterThanOrEqual(3);
-
-    const sourceIds = sources.map((s) => s.id);
-    expect(sourceIds).toContain('market_fx_rates');
-    expect(sourceIds).toContain('market_commodities');
-    expect(sourceIds).toContain('competitor_intel');
-  });
-
-  it('fetches exchange rates and commodity indices', async () => {
-    const connector = new ExternalDataConnector();
-    const fxData = await connector.fetchData('market_fx_rates');
-    expect(fxData.rates.CNY).toBe(7.245);
-
-    const commodityData = await connector.fetchData('market_commodities');
-    expect(Array.isArray(commodityData)).toBe(true);
-    expect(commodityData[0].code).toBe('COPPER');
-  });
-
-  it('syncs transformed external feed into internal database collection', async () => {
-    const connector = new ExternalDataConnector();
-    const syncedRecords: any[] = [];
-    const mockDb = {
-      getRepository: vi.fn(() => ({
-        create: vi.fn(async ({ values }) => {
-          syncedRecords.push(values);
-          return { id: syncedRecords.length, ...values };
-        }),
-      })),
-    };
-
-    const res = await connector.syncToCollection(
-      'market_commodities',
-      'app_inventory_commodity_prices',
-      [
-        { sourcePath: 'code', targetField: 'material_code', type: 'string' },
-        { sourcePath: 'price', targetField: 'unit_price', type: 'number' },
-        { sourcePath: 'changePercent', targetField: 'volatility', type: 'number' },
-      ],
-      mockDb
-    );
-
-    expect(res.status).toBe('success');
-    expect(syncedRecords.length).toBeGreaterThan(0);
-    expect(syncedRecords[0].material_code).toBe('COPPER');
-    expect(syncedRecords[0].unit_price).toBe(74500.0);
-  });
-});
+import type { ExternalDataSourceConnector } from '../index';
 
 describe('Smart Decision & Scenario Simulation Engine (ARP 2.3)', () => {
   it('generates multi-scenario financial impacts, trade-offs and approval payload', async () => {
@@ -70,11 +18,16 @@ describe('Smart Decision & Scenario Simulation Engine (ARP 2.3)', () => {
       })),
     };
 
-    const externalConnector = new ExternalDataConnector();
-    const engine = new DecisionSimulationEngine(undefined, mockDb, externalConnector);
+    const mockConnector: ExternalDataSourceConnector = {
+      fetchData: vi.fn(async () => [
+        { competitor: 'Alpha Corp', avgDiscount: '15%' },
+      ]),
+    };
+
+    const engine = new DecisionSimulationEngine(undefined, mockDb, mockConnector);
 
     const report = await engine.diagnoseAndSimulate({
-      goal: '分析本季度商机赢单率下滑原因，并在预算内给出提振策略',
+      goal: 'Analyze root causes of quarterly deal win-rate drop and formulate budget-constrained revival strategies',
       collections: ['app_crm_deals'],
       externalSourceIds: ['competitor_intel'],
       constraints: {
@@ -95,7 +48,7 @@ describe('Smart Decision & Scenario Simulation Engine (ARP 2.3)', () => {
     expect(balancedOption.tradeoffs.length).toBeGreaterThan(0);
 
     expect(report.approvalPayload).toBeDefined();
-    expect(report.approvalPayload.title).toContain('ARP 智能决策审批');
+    expect(report.approvalPayload.title).toContain('ARP Smart Decision Approval');
     expect(report.approvalPayload.recommendedActions.length).toBeGreaterThan(0);
   });
 });
@@ -112,14 +65,14 @@ describe('Proactive 7x24 Agent Runner & Monitoring (ARP 2.1)', () => {
     const manager = new ProactiveAgentManager(mockDb);
     manager.registerAgent({
       id: 'agent_inventory_guardian',
-      name: '智能库存守门人',
+      name: 'Intelligent Inventory Guardian',
       appId: 'app_wms',
       enabled: true,
       monitoringTargets: {
         collections: ['app_wms_products'],
         metrics: [
           {
-            name: '低库存报警',
+            name: 'Low Inventory Alert',
             collection: 'app_wms_products',
             field: 'stock_quantity',
             aggregation: 'min',
@@ -139,7 +92,7 @@ describe('Proactive 7x24 Agent Runner & Monitoring (ARP 2.1)', () => {
     const res = await manager.runInspection('agent_inventory_guardian');
     expect(res.status).toBe('healthy');
     expect(res.violations.length).toBe(0);
-    expect(res.auditLogs.some((l) => l.includes('所有业务指标处于安全阈值内'))).toBe(true);
+    expect(res.auditLogs.some((l) => l.includes('All business metrics within safe waterlines'))).toBe(true);
   });
 
   it('triggers anomaly, runs decision simulation, and submits 1-click executive approval request when high-risk actions are required', async () => {
@@ -156,14 +109,14 @@ describe('Proactive 7x24 Agent Runner & Monitoring (ARP 2.1)', () => {
 
     manager.registerAgent({
       id: 'agent_wms_proactive',
-      name: '仓储供应链主动优化 Agent',
+      name: 'Warehouse Supply Chain Proactive Optimization Agent',
       appId: 'app_wms',
       enabled: true,
       monitoringTargets: {
         collections: ['app_wms_products'],
         metrics: [
           {
-            name: '安全库存低位断货告警',
+            name: 'Critical Safety Stock Depletion Warning',
             collection: 'app_wms_products',
             field: 'stock_quantity',
             aggregation: 'min',

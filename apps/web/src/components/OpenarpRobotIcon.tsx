@@ -1,21 +1,21 @@
 import React from 'react';
 
-export interface FormaiRobotIconProps extends React.SVGProps<SVGSVGElement> {
+export interface OpenarpRobotIconProps extends React.SVGProps<SVGSVGElement> {
   size?: number | string;
   spin?: boolean;
 }
 
-export function FormaiRobotIcon({ size = '1em', style, spin, ...props }: FormaiRobotIconProps) {
+export function OpenarpRobotIcon({ size = '1em', style, spin, ...props }: OpenarpRobotIconProps) {
   const spinStyle: React.CSSProperties = spin
     ? {
-        animation: 'formai-spin 2s linear infinite',
+        animation: 'openarp-spin 2s linear infinite',
       }
     : {};
 
   return (
     <>
       <style>{`
-        @keyframes formai-spin {
+        @keyframes openarp-spin {
           from { transform: rotate(0deg); }
           to { transform: rotate(360deg); }
         }

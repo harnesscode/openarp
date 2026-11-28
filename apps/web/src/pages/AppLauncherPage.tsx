@@ -8,13 +8,13 @@ import {
   ArrowRightOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
-import { FormaiRobotIcon } from '../components/FormaiRobotIcon';
+import { OpenarpRobotIcon } from '../components/OpenarpRobotIcon';
 
 const { Title, Text, Paragraph } = Typography;
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 async function apiFetch<T = any>(path: string): Promise<T> {
-  const token = localStorage.getItem('formai_token');
+  const token = localStorage.getItem('openarp_token');
   const res = await fetch(`${API_BASE}${path}`, {
     headers: {
       'Content-Type': 'application/json',
@@ -109,7 +109,7 @@ export function AppLauncherPage({ currentUser, currentRole }: AppLauncherPagePro
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <FormaiRobotIcon style={{ fontSize: isMobile ? 28 : 32, color: token.colorPrimary, flexShrink: 0 }} />
+          <OpenarpRobotIcon style={{ fontSize: isMobile ? 28 : 32, color: token.colorPrimary, flexShrink: 0 }} />
           <div>
             <Title level={3} style={{ margin: 0, fontSize: isMobile ? 18 : 24 }}>
               Welcome back, {currentUser?.nickname || currentUser?.username}

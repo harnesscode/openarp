@@ -34,7 +34,7 @@ interface ChatMessage {
 
 // ─── Utilities ────────────────────────────────────────────────────────────────
 
-/** Simulate an AI response (placeholder - replace with real @formai/ai call) */
+/** Simulate an AI response (placeholder - replace with real @openarp/ai call) */
 async function callAIAPI(prompt: string, _context?: any): Promise<{ content: string; schema?: any }> {
   await new Promise((r) => setTimeout(r, 800 + Math.random() * 600));
   const lower = prompt.toLowerCase();

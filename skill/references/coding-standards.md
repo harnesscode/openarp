@@ -1,7 +1,7 @@
-# FormAI Code & Language Standards for Skills
+# OpenARP Code & Language Standards for Skills
 
 ## 1. Language Policy
-All generated code, comments, database schemas, API responses, and user interface strings within FormAI MUST be written strictly in **English**. 
+All generated code, comments, database schemas, API responses, and user interface strings within OpenARP MUST be written strictly in **English**. 
 
 ## 2. Monorepo Integration
 - Script commands should use pnpm workspaces syntax:
@@ -11,6 +11,6 @@ All generated code, comments, database schemas, API responses, and user interfac
 - Avoid hardcoding absolute paths. Use relative path resolution based on `process.cwd()` or `__dirname` to ensure it works across different host setups.
 
 ## 3. Package Dependencies
-- Core database functionality should always be imported from `@formai/database`.
-- Core REST options and routing are managed via `@formai/resourcer`.
-- Frontend component layouts are governed by `@formai/schema-engine`.
+- Core database functionality should always be imported from `@openarp/database`.
+- Core REST options and routing are managed via `@openarp/resourcer`.
+- Frontend component layouts are governed by `@openarp/schema-engine`.

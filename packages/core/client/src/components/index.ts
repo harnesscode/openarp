@@ -93,7 +93,7 @@ export { Rate } from './input/Rate';
 export type { RateProps } from './input/Rate';
 
 // Component registration
-import { registerComponent } from '@formai/schema-engine';
+import { registerComponent } from '@openarp/schema-engine';
 import { Page } from './layout/Page';
 import { Grid } from './layout/Grid';
 import { Tabs } from './layout/Tabs';

@@ -4,10 +4,10 @@ import os from 'node:os';
 
 /**
  * Resolves the application workspace directory on the local filesystem.
- * Path: ~/.formai/apps/{appId}/workspace
+ * Path: ~/.openarp/apps/{appId}/workspace
  */
 export function getAppWorkspaceDir(appId: string | number): string {
-  return path.join(os.homedir(), '.formai', 'apps', String(appId), 'workspace');
+  return path.join(os.homedir(), '.openarp', 'apps', String(appId), 'workspace');
 }
 
 /**

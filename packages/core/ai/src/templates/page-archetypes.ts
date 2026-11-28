@@ -1,4 +1,4 @@
-import type { ISchema } from '@formai/shared';
+import type { ISchema } from '@openarp/shared';
 
 export function slugify(text: string): string {
   if (!text) return 'item';
@@ -28,7 +28,7 @@ export interface ArchetypeOptions {
 }
 
 /**
- * 1. LIST PAGE ARCHETYPE (列表查询与多操作页)
+ * 1. LIST PAGE ARCHETYPE (List Query & Actions Page)
  * FilterBlock + Action Bar (New Drawer, Batch Delete, Export) + High-Fidelity Table
  */
 export function generateListPageSchema(title: string, options: ArchetypeOptions = {}): ISchema {
@@ -77,7 +77,7 @@ export function generateListPageSchema(title: string, options: ArchetypeOptions 
           component = 'TextArea';
         } else if (f.type === 'belongsTo') {
           component = 'AssociationField';
-          componentProps.placeholder = `选择${f.title || f.name}`;
+          componentProps.placeholder = `Select ${f.title || f.name}`;
           componentProps.collection = f.target;
           componentProps.labelField = 'name';
           componentProps.valueField = 'id';
@@ -88,7 +88,7 @@ export function generateListPageSchema(title: string, options: ArchetypeOptions 
 
         const validators: any[] = [];
         if (f.allowNull === false) {
-          validators.push({ required: true, message: `${f.title || f.name} 为必填项` });
+          validators.push({ required: true, message: `${f.title || f.name} is required` });
         }
 
         formFields[f.name] = {
@@ -104,28 +104,28 @@ export function generateListPageSchema(title: string, options: ArchetypeOptions 
       }
     });
   } else {
-    columns.push({ title: '名称', dataIndex: 'name', key: 'name' });
+    columns.push({ title: 'Name', dataIndex: 'name', key: 'name' });
     formFields['name'] = {
       type: 'string',
       'x-uid': `field_${slugify(title)}_name`,
-      title: '名称',
+      title: 'Name',
       'x-decorator': 'FormItem',
       'x-component': 'Input',
-      'x-validator': [{ required: true, message: '名称为必填项' }],
+      'x-validator': [{ required: true, message: 'Name is required' }],
       'x-index': fieldIdx++,
     };
   }
 
-  columns.push({ title: '创建时间', dataIndex: 'createdAt', key: 'createdAt', render: 'DateTime' });
+  columns.push({ title: 'Created At', dataIndex: 'createdAt', key: 'createdAt', render: 'DateTime' });
 
   // Add Action buttons inside Table rows (Actions column)
   columns.push({
-    title: '操作',
+    title: 'Actions',
     key: 'actions',
     render: 'RowActions',
     actions: [
-      { name: 'edit', title: '编辑', type: 'openDrawer' },
-      { name: 'delete', title: '删除', type: 'destroy', danger: true },
+      { name: 'edit', title: 'Edit', type: 'openDrawer' },
+      { name: 'delete', title: 'Delete', type: 'destroy', danger: true },
     ],
   });
 
@@ -173,7 +173,7 @@ export function generateListPageSchema(title: string, options: ArchetypeOptions 
                 type: 'void',
                 'x-uid': `card_${slugify(title)}`,
                 'x-component': 'CardItem',
-                'x-component-props': { title: `${title}列表` },
+                'x-component-props': { title: `${title} List` },
                 properties: collectionName
                   ? {
                       actionBar: {
@@ -188,9 +188,9 @@ export function generateListPageSchema(title: string, options: ArchetypeOptions 
                             'x-uid': `actionCreateDrawer_${slugify(title)}`,
                             'x-component': 'ActionDrawer',
                             'x-component-props': {
-                              triggerText: '新建记录',
+                              triggerText: 'New Record',
                               triggerType: 'primary',
-                              drawerTitle: `新建${title}`,
+                              drawerTitle: `New ${title}`,
                             },
                             properties: {
                               createForm: {
@@ -214,7 +214,7 @@ export function generateListPageSchema(title: string, options: ArchetypeOptions 
                                         type: 'void',
                                         'x-uid': `actionSubmit_${slugify(title)}`,
                                         'x-component': 'Action',
-                                        'x-component-props': { title: '确认提交', type: 'primary', htmlType: 'submit' },
+                                        'x-component-props': { title: 'Submit', type: 'primary', htmlType: 'submit' },
                                       },
                                     },
                                   },
@@ -227,11 +227,11 @@ export function generateListPageSchema(title: string, options: ArchetypeOptions 
                             'x-uid': `actionDeleteBatch_${slugify(title)}`,
                             'x-component': 'Action',
                             'x-component-props': {
-                              title: '批量删除',
+                              title: 'Batch Delete',
                               danger: true,
                               action: 'destroy',
                               collection: collectionName,
-                              confirmTitle: '确认删除选中的数据项？此操作不可逆。',
+                              confirmTitle: 'Are you sure you want to delete selected items? This action cannot be undone.',
                             },
                           },
                           exportAction: {
@@ -239,7 +239,7 @@ export function generateListPageSchema(title: string, options: ArchetypeOptions 
                             'x-uid': `actionExport_${slugify(title)}`,
                             'x-component': 'Action',
                             'x-component-props': {
-                              title: '导出数据',
+                              title: 'Export Data',
                               action: 'export',
                               collection: collectionName,
                             },
@@ -271,7 +271,7 @@ export function generateListPageSchema(title: string, options: ArchetypeOptions 
 }
 
 /**
- * 2. DETAIL PAGE ARCHETYPE (实体详情与关联聚合页)
+ * 2. DETAIL PAGE ARCHETYPE (Entity Detail & Aggregation Page)
  * Entity Header Summary + Field Grid Card + Related Tabs + Audit Timeline
  */
 export function generateDetailPageSchema(title: string, options: ArchetypeOptions = {}): ISchema {
@@ -325,7 +325,7 @@ export function generateDetailPageSchema(title: string, options: ArchetypeOption
     type: 'void',
     'x-uid': pageUid,
     'x-component': 'Page',
-    'x-component-props': { title: `${title}详情` },
+    'x-component-props': { title: `${title} Details` },
     properties: {
       grid: {
         type: 'void',
@@ -339,7 +339,7 @@ export function generateDetailPageSchema(title: string, options: ArchetypeOption
               headerCard: {
                 type: 'void',
                 'x-component': 'CardItem',
-                'x-component-props': { title: '基本信息概览' },
+                'x-component-props': { title: 'General Overview' },
                 properties: {
                   descBlock: {
                     type: 'void',
@@ -366,7 +366,7 @@ export function generateDetailPageSchema(title: string, options: ArchetypeOption
                     tabsCard: {
                       type: 'void',
                       'x-component': 'CardItem',
-                      'x-component-props': { title: '关联业务数据' },
+                      'x-component-props': { title: 'Related Business Data' },
                       properties: {
                         tabs: {
                           type: 'void',
@@ -386,7 +386,7 @@ export function generateDetailPageSchema(title: string, options: ArchetypeOption
 }
 
 /**
- * 3. DASHBOARD PAGE ARCHETYPE (智能化动态驾驶舱)
+ * 3. DASHBOARD PAGE ARCHETYPE (Intelligent Dynamic Dashboard)
  * Dynamically figures out KPIs and Charts based on actual collection fields!
  */
 export function generateDashboardPageSchema(title: string, options: ArchetypeOptions = {}): ISchema {
@@ -413,10 +413,10 @@ export function generateDashboardPageSchema(title: string, options: ArchetypeOpt
   );
 
   // Dynamic KPI Cards
-  const kpi1Title = amountField ? `累计${amountField.title || '金额'}` : '总记录规模';
-  const kpi2Title = statusField ? `${statusField.title || '状态'}监控` : '活跃事项';
-  const kpi3Title = '本月新增量';
-  const kpi4Title = '整体达成率';
+  const kpi1Title = amountField ? `Total ${amountField.title || 'Amount'}` : 'Total Records';
+  const kpi2Title = statusField ? `${statusField.title || 'Status'} Monitor` : 'Active Items';
+  const kpi3Title = 'New This Month';
+  const kpi4Title = 'Fulfillment Rate';
 
   return {
     type: 'void',
@@ -520,13 +520,13 @@ export function generateDashboardPageSchema(title: string, options: ArchetypeOpt
               trendChartCard: {
                 type: 'void',
                 'x-component': 'CardItem',
-                'x-component-props': { title: '业务增长趋势' },
+                'x-component-props': { title: 'Business Growth Trend' },
                 properties: {
                   chart1: {
                     type: 'void',
                     'x-component': 'SmartChartBlock',
                     'x-component-props': {
-                      title: '月度趋势分析',
+                      title: 'Monthly Trend Analysis',
                       collection: collectionName,
                       chartType: 'line',
                       dimensionField: 'createdAt',
@@ -545,13 +545,13 @@ export function generateDashboardPageSchema(title: string, options: ArchetypeOpt
               distChartCard: {
                 type: 'void',
                 'x-component': 'CardItem',
-                'x-component-props': { title: statusField ? `${statusField.title}分布` : '结构占比' },
+                'x-component-props': { title: statusField ? `${statusField.title} Distribution` : 'Composition Share' },
                 properties: {
                   chart2: {
                     type: 'void',
                     'x-component': 'SmartChartBlock',
                     'x-component-props': {
-                      title: '状态分布统计',
+                      title: 'Status Distribution Breakdown',
                       collection: collectionName,
                       chartType: 'donut',
                       dimensionField: statusField ? statusField.name : 'status',
@@ -577,7 +577,7 @@ export function generateDashboardPageSchema(title: string, options: ArchetypeOpt
               tableCard: {
                 type: 'void',
                 'x-component': 'CardItem',
-                'x-component-props': { title: '最新动态流水' },
+                'x-component-props': { title: 'Recent Activity Stream' },
                 properties: collectionName
                   ? {
                       table: {
@@ -601,7 +601,7 @@ export function generateDashboardPageSchema(title: string, options: ArchetypeOpt
 }
 
 /**
- * 4. KANBAN PAGE ARCHETYPE (看板协同页)
+ * 4. KANBAN PAGE ARCHETYPE (Kanban Collaboration Page)
  */
 export function generateKanbanPageSchema(title: string, options: ArchetypeOptions = {}): ISchema {
   const { collectionName, fields = [] } = options;
@@ -622,9 +622,9 @@ export function generateKanbanPageSchema(title: string, options: ArchetypeOption
         color: opt.color || '#e6f4ff',
       }))
     : [
-        { key: 'todo', title: '待开始', color: '#f5f5f5' },
-        { key: 'in_progress', title: '进行中', color: '#e6f4ff' },
-        { key: 'done', title: '已完成', color: '#f6ffed' },
+        { key: 'todo', title: 'To Do', color: '#f5f5f5' },
+        { key: 'in_progress', title: 'In Progress', color: '#e6f4ff' },
+        { key: 'done', title: 'Done', color: '#f6ffed' },
       ];
 
   return {
@@ -669,7 +669,7 @@ export function generateKanbanPageSchema(title: string, options: ArchetypeOption
 }
 
 /**
- * 5. CALENDAR PAGE ARCHETYPE (日程日历视图页)
+ * 5. CALENDAR PAGE ARCHETYPE (Calendar Scheduling Page)
  */
 export function generateCalendarPageSchema(title: string, options: ArchetypeOptions = {}): ISchema {
   const { collectionName, fields = [] } = options;
@@ -723,7 +723,7 @@ export function generateCalendarPageSchema(title: string, options: ArchetypeOpti
 }
 
 /**
- * 6. REPORT / PIVOT PAGE ARCHETYPE (多维数据透视与报表导出页)
+ * 6. REPORT / PIVOT PAGE ARCHETYPE (Pivot & Report Page)
  */
 export function generateReportPageSchema(title: string, options: ArchetypeOptions = {}): ISchema {
   const { collectionName, fields = [] } = options;
@@ -762,7 +762,7 @@ export function generateReportPageSchema(title: string, options: ArchetypeOption
           col1: {
             type: 'void',
             'x-component': 'CardItem',
-            'x-component-props': { title: '统计条目数' },
+            'x-component-props': { title: 'Total Items' },
             properties: {
               stat1: {
                 type: 'void',
@@ -774,7 +774,7 @@ export function generateReportPageSchema(title: string, options: ArchetypeOption
           col2: {
             type: 'void',
             'x-component': 'CardItem',
-            'x-component-props': { title: amountField ? `${amountField.title}总计` : '汇总核算' },
+            'x-component-props': { title: amountField ? `${amountField.title} Total` : 'Total Calculated' },
             properties: {
               stat2: {
                 type: 'void',
@@ -791,7 +791,7 @@ export function generateReportPageSchema(title: string, options: ArchetypeOption
           col3: {
             type: 'void',
             'x-component': 'CardItem',
-            'x-component-props': { title: '数据完整率' },
+            'x-component-props': { title: 'Data Completeness' },
             properties: {
               stat3: {
                 type: 'void',
@@ -815,7 +815,7 @@ export function generateReportPageSchema(title: string, options: ArchetypeOption
               reportCard: {
                 type: 'void',
                 'x-component': 'CardItem',
-                'x-component-props': { title: `${title}透视明细` },
+                'x-component-props': { title: `${title} Pivot Details` },
                 properties: {
                   actionBar: {
                     type: 'void',
@@ -825,7 +825,7 @@ export function generateReportPageSchema(title: string, options: ArchetypeOption
                       exportBtn: {
                         type: 'void',
                         'x-component': 'Action',
-                        'x-component-props': { title: '导出完整 Excel 报表', action: 'export', collection: collectionName },
+                        'x-component-props': { title: 'Export Full Excel Report', action: 'export', collection: collectionName },
                       },
                     },
                   },
@@ -849,7 +849,7 @@ export function generateReportPageSchema(title: string, options: ArchetypeOption
 }
 
 /**
- * 7. APPROVAL PAGE ARCHETYPE (审批流全景与待办操作页)
+ * 7. APPROVAL PAGE ARCHETYPE (Approval Workflow Page)
  */
 export function generateApprovalPageSchema(title: string, options: ArchetypeOptions = {}): ISchema {
   const { collectionName } = options;
@@ -873,7 +873,7 @@ export function generateApprovalPageSchema(title: string, options: ArchetypeOpti
               stepCard: {
                 type: 'void',
                 'x-component': 'CardItem',
-                'x-component-props': { title: '标准审批SOP阶段' },
+                'x-component-props': { title: 'Standard Approval SOP Stages' },
                 properties: {
                   steps: {
                     type: 'void',
@@ -881,10 +881,10 @@ export function generateApprovalPageSchema(title: string, options: ArchetypeOpti
                     'x-component-props': {
                       current: 1,
                       steps: [
-                        { title: '发起提交', description: '申请人提交单据' },
-                        { title: '业务主管审核', description: '部门经理初审' },
-                        { title: '财务/法务复核', description: '合规核销' },
-                        { title: '归档生效', description: '自动落盘' },
+                        { title: 'Submission', description: 'Applicant submits record' },
+                        { title: 'Manager Review', description: 'Department head initial review' },
+                        { title: 'Finance / Legal Audit', description: 'Compliance audit & signoff' },
+                        { title: 'Archived & Effective', description: 'Committed to ledger' },
                       ],
                     },
                   },
@@ -901,7 +901,7 @@ export function generateApprovalPageSchema(title: string, options: ArchetypeOpti
               approvalTableCard: {
                 type: 'void',
                 'x-component': 'CardItem',
-                'x-component-props': { title: '当前待审批单据' },
+                'x-component-props': { title: 'Pending Approval Documents' },
                 properties: {
                   table: {
                     type: 'array',
@@ -910,17 +910,17 @@ export function generateApprovalPageSchema(title: string, options: ArchetypeOpti
                       collection: collectionName,
                       rowKey: 'id',
                       columns: [
-                        { title: '单号', dataIndex: 'id', key: 'id' },
-                        { title: '申请摘要', dataIndex: 'title', key: 'title' },
-                        { title: '申请人', dataIndex: 'applicant', key: 'applicant' },
-                        { title: '状态', dataIndex: 'status', key: 'status', render: 'Badge' },
+                        { title: 'ID', dataIndex: 'id', key: 'id' },
+                        { title: 'Request Summary', dataIndex: 'title', key: 'title' },
+                        { title: 'Applicant', dataIndex: 'applicant', key: 'applicant' },
+                        { title: 'Status', dataIndex: 'status', key: 'status', render: 'Badge' },
                         {
-                          title: '审批操作',
+                          title: 'Approval Actions',
                           key: 'op',
                           render: 'RowActions',
                           actions: [
-                            { name: 'approve', title: '一键批准', type: 'submit' },
-                            { name: 'reject', title: '驳回修改', type: 'custom', danger: true },
+                            { name: 'approve', title: 'Approve', type: 'submit' },
+                            { name: 'reject', title: 'Reject', type: 'custom', danger: true },
                           ],
                         },
                       ],
@@ -945,27 +945,27 @@ export function generatePageSchemaForArchetype(
 ): ISchema {
   const titleLower = title.toLowerCase();
 
-  if (/dashboard|overview|驾驶舱|概览|数据看板|总览/i.test(titleLower)) {
+  if (/dashboard|overview|cockpit|summary/i.test(titleLower)) {
     return generateDashboardPageSchema(title, options);
   }
 
-  if (/report|报表|透视|统计分析|对账单/i.test(titleLower)) {
+  if (/report|pivot|analytics|statement|ledger/i.test(titleLower)) {
     return generateReportPageSchema(title, options);
   }
 
-  if (/approval|审批|审核|待办/i.test(titleLower)) {
+  if (/approval|review|workflow|pending/i.test(titleLower)) {
     return generateApprovalPageSchema(title, options);
   }
 
-  if (/kanban|board|敏捷看板|任务看板|商机看板/i.test(titleLower)) {
+  if (/kanban|board|pipeline|backlog/i.test(titleLower)) {
     return generateKanbanPageSchema(title, options);
   }
 
-  if (/calendar|日程|日历|排班/i.test(titleLower)) {
+  if (/calendar|schedule|timeline|roster/i.test(titleLower)) {
     return generateCalendarPageSchema(title, options);
   }
 
-  if (/detail|详情|档案卡/i.test(titleLower)) {
+  if (/detail|profile|card|record/i.test(titleLower)) {
     return generateDetailPageSchema(title, options);
   }
 

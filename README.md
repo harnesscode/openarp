@@ -8,13 +8,14 @@
   <b>Reimagining enterprise operations from static "digital filing cabinets" to proactive, 24/7 decision-making brains.</b>
 </p>
 
+[![Website](https://img.shields.io/badge/Website-openarp.io-4F46E5?logo=google-chrome&logoColor=white)](https://openarp.io)
 [![License: Apache 2.0 with Commons Clause](https://img.shields.io/badge/License-Apache%202.0%20w%2F%20Commons%20Clause-blue.svg)](LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/zeanin/openarp?style=social)](https://github.com/zeanin/openarp)
 [![Node.js Version](https://img.shields.io/badge/Node.js-%3E%3D20.0.0-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![pnpm Version](https://img.shields.io/badge/pnpm-%3E%3D9.0.0-F69220?logo=pnpm&logoColor=white)](https://pnpm.io)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 
-[**Explore Features**](#-core-capabilities) • [**Architecture**](#-architecture-overview) • [**Quick Start**](#-quick-start) • [**Tech Stack**](#-tech-stack) • [**Documentation**](./docs)
+[**Website**](https://openarp.io) • [**Explore Features**](#-core-capabilities) • [**Architecture**](#-architecture-overview) • [**Quick Start**](#-quick-start) • [**Tech Stack**](#-tech-stack) • [**Documentation**](./docs)
 
 <br/>
 
@@ -39,6 +40,28 @@ Attaching an AI Copilot to a legacy database is like mounting a jet engine to a 
 | **Primary Output** | Delayed dashboards and passive static reports | **Executable Actions & Strategies** with scenario simulations |
 | **Human Role** | Data analyst (manual report assembly) | **Decision Approver** (1-click approval & oversight) |
 | **Response Window** | Post-incident review (lagging days/weeks) | **24/7 Continuous Monitoring** with real-time risk mitigation |
+
+---
+
+## 🔭 The Future of Software: Beyond Packaged SaaS
+
+OpenARP is engineered around a fundamental paradigm shift in post-code enterprise computing:
+
+### 1. ~~Code~~ ➔ Intent, Constraint & Judgment
+In the AI era, raw boilerplate code is cheap and disposable. The three true pillars of modern enterprise software are:
+- **Intent (意图):** Expressed by domain experts in natural language ("We are a manufacturer managing customer credit with 3 tiers and margin caps").
+- **Constraint (约束):** Invariants, ACID rails, regulatory limits, and security barriers that AI must never violate.
+- **Judgment (判断):** *"What is scarce is the person who knows what is right."* The domain expert, freed from technical syntax, acts as the final arbiter of business correctness.
+
+### 2. What Fades vs. What Endures
+- **What Fades:** Commoditized, rigid **Packaged SaaS**. Buying pre-baked, one-size-fits-all forms and static menus is rendered obsolete when AI can generate bespoke architectures on demand.
+- **What Endures:**
+  1. **Frozen Decisions (被冻结的决策):** A company's hard-won organizational policies, authority matrices, and contracts—crystallized in **OpenARP Business Blueprints**.
+  2. **Grown Trust (长出来的信任):** Trust built iteratively through explainable decision trails, confidence scores, and strict human-in-the-loop sign-offs.
+  3. **Proven Foundations (被证明正确的地基):** Relational integrity, transactional consistency, and multi-domain graph validation that guarantee enterprise resilience.
+
+### 3. Software as a Mother Tongue
+Software is no longer a static product to be operated; it becomes **a native conversational medium between humanity and the real world**. Natural intent compiles into domain blueprints, renders generative runtime interfaces on the fly, and drives proactive operational actions.
 
 ---
 
@@ -70,7 +93,7 @@ ERP systems generate charts for meetings; **OpenARP generates actions for execut
 
 ### 3. 🧩 Dynamic Schema & Generative A2UI Engine
 
-<img src="./assets/formai_system_creation_ui.png" alt="Generative UI & Schema Engine" width="100%" style="border-radius: 8px;" />
+<img src="./assets/openarp_system_creation_ui.png" alt="Generative UI & Schema Engine" width="100%" style="border-radius: 8px;" />
 
 Enterprise needs evolve faster than development cycles. OpenARP integrates a runtime dynamic schema engine:
 - **Natural Language Schema Creation:** Describe business requirements to instantiate PostgreSQL database tables, relationships, and validation rules instantly.
@@ -210,4 +233,4 @@ This project is licensed under the **Apache License 2.0 with Commons Clause Cond
 
 Under the Commons Clause condition, you are free to download, run, modify, and distribute the code for personal or internal use, but you **may not sell the software or use it to provide commercial hosting, cloud, or Software-as-a-Service (SaaS) platforms** to third parties.
 
-See the [LICENSE](file:///Users/landaa/Workspaces/formai/FormAI/LICENSE) file for complete terms and details.
+See the [LICENSE](LICENSE) file for complete terms and details.

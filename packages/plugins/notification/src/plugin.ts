@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { Context, Next } from 'koa';
 import { notificationsCollection, notificationChannelsCollection } from './collections/notifications';
 import * as notificationActions from './actions/notifications';

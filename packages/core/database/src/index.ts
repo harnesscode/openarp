@@ -13,5 +13,9 @@ export {
   getOrCreatePglite,
   closePglite,
   createPgliteDbExec,
+  startPgliteServer,
+  stopPgliteServer,
+  findAvailablePort,
 } from './pglite-adapter';
-export type { PgliteDbExec } from './pglite-adapter';
+export type { PgliteDbExec, PgliteServerHandle } from './pglite-adapter';
+

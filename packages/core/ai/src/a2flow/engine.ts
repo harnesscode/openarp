@@ -39,7 +39,7 @@ const WorkflowDefinitionSchema = z.object({
   nodes: z.array(WorkflowNodeSchema),
 });
 
-const SYSTEM_PROMPT = `You are an expert workflow automation designer for Formai.
+const SYSTEM_PROMPT = `You are an expert workflow automation designer for OpenARP.
 Generate workflow definitions from natural language descriptions.
 
 Available trigger types:

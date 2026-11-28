@@ -3,25 +3,25 @@ version: '3.8'
 services:
   postgres:
     image: pgvector/pgvector:pg16
-    container_name: formai-postgres
+    container_name: openarp-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: formai
-      POSTGRES_PASSWORD: formai_password
-      POSTGRES_DB: formai
+      POSTGRES_USER: openarp
+      POSTGRES_PASSWORD: openarp_password
+      POSTGRES_DB: openarp
     ports:
       - '5432:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U formai']
+      test: ['CMD-SHELL', 'pg_isready -U openarp']
       interval: 10s
       timeout: 5s
       retries: 5
 
   redis:
     image: redis:7-alpine
-    container_name: formai-redis
+    container_name: openarp-redis
     restart: unless-stopped
     ports:
       - '6379:6379'
@@ -37,16 +37,16 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: formai-app
+    container_name: openarp-app
     restart: unless-stopped
     ports:
       - '3000:3000'
     environment:
       - DB_HOST=postgres
       - DB_PORT=5432
-      - DB_USER=formai
-      - DB_PASSWORD=formai_password
-      - DB_NAME=formai
+      - DB_USER=openarp
+      - DB_PASSWORD=openarp_password
+      - DB_NAME=openarp
       - DB_LOGGING=false
       - JWT_SECRET=change-me-in-production
       - PORT=3000

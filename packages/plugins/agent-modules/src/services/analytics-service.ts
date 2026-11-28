@@ -1,4 +1,4 @@
-import { LLMManager } from '@formai/ai';
+import { LLMManager } from '@openarp/ai';
 
 export interface MetricCardConfig {
   key: string;
@@ -143,7 +143,7 @@ recommend analytics configuration. Return valid JSON only with keys:
 - "recommendedMetrics": array of { key, title, field, aggregation (count|sum|avg|max|min), format (number|currency|percent) }
 - "recommendedCharts": array of { title, chartType (line|bar|pie|donut|area), dimensionField, metricField, aggregation }`;
 
-        const res = await this.llmManager.chat(prompt, { temperature: 0.1 });
+        const res = await this.llmManager.chat([{ role: 'user', content: prompt }], { temperature: 0.1 });
         const clean = res.content.replace(/^```json/m, '').replace(/```$/m, '').trim();
         return JSON.parse(clean);
       } catch {

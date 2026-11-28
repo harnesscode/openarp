@@ -37,7 +37,7 @@ const MenuDefinitionSchema = z.object({
   menus: z.array(MenuItemSuggestionSchema),
 });
 
-const SYSTEM_PROMPT = `You are an expert user interface and navigation designer for Formai.
+const SYSTEM_PROMPT = `You are an expert user interface and navigation designer for OpenARP.
 Generate a recommended sidebar/navigation menu structure from natural language descriptions of the application or module.
 
 Guidelines:

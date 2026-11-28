@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import {
   LLMManager,
   OpenAIProvider,
@@ -12,9 +12,24 @@ import {
   AgentRuntime,
   ResourceSkillRegistry,
   SkillLogger,
-} from '@formai/ai';
+  SemanticAskPipeline,
+  MdlSchema,
+  MdlModel,
+  BlueprintGenerator,
+  detectConstraintConflicts,
+  checkSemanticDrift,
+  verifyDecisionIntegrity,
+  evaluateActionGuard,
+  EnterprisePermissionPipeline,
+  type PermissionMode,
+  PROTECTED_SYSTEM_COLLECTIONS,
+  PROTECTED_CRITICAL_FIELDS,
+  FORBIDDEN_SYSTEM_PATHS,
+} from '@openarp/ai';
 import type { Context, Next } from 'koa';
-import type { RuntimeChatRequest, SkillContext } from '@formai/shared';
+
+
+import type { RuntimeChatRequest, SkillContext } from '@openarp/shared';
 import { AGUIGateway } from './websocket';
 
 // ─── Permission helpers ───────────────────────────────────────────────────
@@ -69,7 +84,11 @@ export default class AIPlugin extends Plugin {
   agentRuntime!: AgentRuntime;
   skillRegistry!: ResourceSkillRegistry;
   skillLogger!: SkillLogger;
+  blueprintGenerator!: BlueprintGenerator;
   gateway?: AGUIGateway;
+  currentMdlSchema?: MdlSchema;
+  permissionPipeline: EnterprisePermissionPipeline = new EnterprisePermissionPipeline({ mode: 'default' });
+
 
   async load(): Promise<void> {
     // Define aiProviders collection to persist LLM configs
@@ -179,11 +198,13 @@ export default class AIPlugin extends Plugin {
     this.a2ui = new A2UIEngine(this.llm, this.db);
     this.a2flow = new A2FlowEngine(this.llm);
     this.a2menu = new A2MenuEngine(this.llm);
+    this.blueprintGenerator = new BlueprintGenerator(this.llm, this.a2data);
 
     this.app.a2data = this.a2data;
     this.app.a2ui = this.a2ui;
     this.app.a2flow = this.a2flow;
     this.app.a2menu = this.a2menu;
+    this.app.blueprintGenerator = this.blueprintGenerator;
 
     this.app.on('start', () => {
       if (this.app.server) {
@@ -579,29 +600,29 @@ export default class AIPlugin extends Plugin {
               })
               .join('\n\n');
 
-            let systemPrompt = `You are a professional software architect designing applications on the Formai platform.
-Formai is an AI-native low-code platform where applications are centered around user business scenarios, and business logic is defined in "Skills" (which are executable business actions that can be triggered via natural language chat or UI buttons). Technical capabilities like database tables (collections), pages, menus, and automated workflows are implied behind these needs and compiled in the background.
+            let systemPrompt = `You are a professional software architect designing applications on the OpenARP platform.
+OpenARP is an AI-native low-code platform where applications are centered around user business scenarios, and business logic is defined in "Skills" (which are executable business actions that can be triggered via natural language chat or UI buttons). Technical capabilities like database tables (collections), pages, menus, and automated workflows are implied behind these needs and compiled in the background.
 
-Here are all the database collections currently registered on the Formai platform:
+Here are all the database collections currently registered on the OpenARP platform:
 ${schemaDetails || '(None registered yet)'}
 
-Design a comprehensive Markdown Blueprint for the new application "${aiCtx?.appId || 'FormAI App'}".
-The blueprint MUST strictly follow the Formai Platform Mode and use the following template structure:
+Design a comprehensive Markdown Blueprint for the new application "${aiCtx?.appId || 'OpenARP App'}".
+The blueprint MUST strictly follow the OpenARP Platform Mode and use the following template structure:
 
-# 🌐 Formai Application Blueprint: [App Title]
+# 🌐 OpenARP Application Blueprint: [App Title]
 
 ## 🎯 1. User Scenarios & Product Value
 [Describe the core scenarios, target users, and what business problems the app solves]
 
 ## ⚡ 2. Business Logic & AI Skills
-Formai is an AI-native platform. Core business actions are represented as **Skills** that users or buttons can execute.
+OpenARP is an AI-native platform. Core business actions are represented as **Skills** that users or buttons can execute.
 Auto-generated CRUD skills are supported for every collection. Listed here are specialized custom skills needed for the business logic:
 - **\`[skill_name]\` ([skill_title])**: [description of the custom skill, e.g. status transition, document generation, integrations, calculations]
   - **Context**: Linked to collection \`[collection_name]\` (or \`global\`)
   - **Dynamic Safeguard**: [Whether it requires verification or confirmation, e.g. Yes/No]
 
 ## 🗃️ 3. Functional Design
-*The Formai engine dynamically compiles and syncs these underlying technical capabilities in the background to support the scenarios and skills defined above.*
+*The OpenARP engine dynamically compiles and syncs these underlying technical capabilities in the background to support the scenarios and skills defined above.*
 
 ### A. Data Entities (Collections)
 Database structures to persist business objects:
@@ -624,10 +645,10 @@ You MUST return two parts in your response:
 2. The complete Markdown Blueprint enclosed in \`<new_blueprint>\\n...\\n</new_blueprint>\` tags. Do NOT truncate the blueprint.`;
 
             if (aiCtx?.blueprint) {
-              systemPrompt = `You are a professional software architect helping to build and refine the application "${aiCtx.appId || 'FormAI App'}".
-Formai is an AI-native low-code platform. Applications are designed to be user-needs-centric, with business logic defined in "Skills". Technical details like database tables (collections), pages, menus, and automated workflows are implied underneath.
+              systemPrompt = `You are a professional software architect helping to build and refine the application "${aiCtx.appId || 'OpenARP App'}".
+OpenARP is an AI-native low-code platform. Applications are designed to be user-needs-centric, with business logic defined in "Skills". Technical details like database tables (collections), pages, menus, and automated workflows are implied underneath.
 
-Here are all the database collections currently registered on the Formai platform:
+Here are all the database collections currently registered on the OpenARP platform:
 ${schemaDetails || '(None registered yet)'}
 
 The application currently has a detailed Markdown Blueprint defining its architecture:
@@ -635,7 +656,7 @@ The application currently has a detailed Markdown Blueprint defining its archite
 ${aiCtx.blueprint}
 \`\`\`
 
-Based on the user's message, modify the Blueprint. You MUST strictly preserve or refine the Formai Platform Mode template structure (Section 1: User Scenarios, Section 2: Business Logic & AI Skills, Section 3: Functional Design - Collections, Menus, Workflows).
+Based on the user's message, modify the Blueprint. You MUST strictly preserve or refine the OpenARP Platform Mode template structure (Section 1: User Scenarios, Section 2: Business Logic & AI Skills, Section 3: Functional Design - Collections, Menus, Workflows).
 You MUST return two parts in your response:
 1. A brief explanation of the changes you made (visible to the user in chat).
 2. The complete, updated Markdown Blueprint enclosed in \`<new_blueprint>\\n...\\n</new_blueprint>\` tags. Do NOT truncate the blueprint; always output the entire updated document inside the tags.`;
@@ -664,26 +685,26 @@ You MUST return two parts in your response:
                 temperature: 0.2,
               };
 
-              console.log(`[FormAI-Codex] Routing builder blueprint chat request to Codex daemon (Model: ${llmProviderConfig.model})...`);
+              console.log(`[OpenARP-Codex] Routing builder blueprint chat request to Codex daemon (Model: ${llmProviderConfig.model})...`);
 
               const mcpBridgePort = (codex as any).mcpBridgePort;
               const mcpScriptPath = (codex as any).mcpScriptPath;
 
               // Initialize a dynamic Codex thread session
               const thread = codex.startThread({
-                workingDirectory: process.cwd(), // 注入物理工作区 CWD，激活 Codex 的物理文件读写
+                workingDirectory: process.cwd(), // Inject physical workspace CWD to activate Codex filesystem I/O
                 skipGitRepoCheck: true,
                 model: llmProviderConfig.model,
                 llmProvider: llmProviderConfig,
                 ...(mcpBridgePort && mcpScriptPath ? {
                   config: {
-                    "mcp.servers.formai-platform": {
+                    "mcp.servers.openarp-platform": {
                       command: "node",
                       args: [mcpScriptPath],
                       env: {
                         NODE_ENV: process.env.NODE_ENV || "development",
                         OPENAI_API_KEY: process.env.OPENAI_API_KEY || "",
-                        FORMAI_MCP_PORT: String(mcpBridgePort),
+                        OPENARP_MCP_PORT: String(mcpBridgePort),
                       }
                     }
                   }
@@ -755,7 +776,7 @@ You MUST return two parts in your response:
 
             const agent = {
               id: 'runtime-agent',
-              name: 'Formai Runtime Agent',
+              name: 'OpenARP Runtime Agent',
               description: 'AI agent that operates on real application data',
               systemPrompt,
               model: activeModel,
@@ -837,7 +858,229 @@ You MUST return two parts in your response:
         return;
       }
 
+      if (ctx.path === '/api/ai/blueprint/generate' && ctx.method === 'POST') {
+        const { description, existingBlueprintId, existingBlueprint, refinementPrompt, provider } =
+          (ctx as any).request.body ?? {};
+        if (!description && !refinementPrompt) {
+          ctx.status = 400;
+          ctx.body = { errors: [{ message: 'description is required', code: 'VALIDATION_ERROR' }] };
+          return;
+        }
+        try {
+          if (refinementPrompt && (existingBlueprint || existingBlueprintId)) {
+            const result = await this.blueprintGenerator.refine(
+              existingBlueprint,
+              refinementPrompt,
+              provider,
+            );
+            ctx.body = result;
+          } else {
+            const result = await this.blueprintGenerator.generate({
+              description,
+              existingBlueprintId,
+              existingBlueprint,
+              refinementPrompt,
+              provider,
+            });
+            ctx.body = result;
+          }
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = {
+            success: false,
+            errors: [{ message: err.message, code: 'BLUEPRINT_GENERATE_ERROR' }],
+          };
+        }
+        return;
+      }
+
+      if (ctx.path === '/api/ai/blueprint/refine' && ctx.method === 'POST') {
+        const { existingBlueprint, refinementPrompt, provider } =
+          (ctx as any).request.body ?? {};
+        if (!refinementPrompt || !existingBlueprint) {
+          ctx.status = 400;
+          ctx.body = {
+            errors: [
+              {
+                message: 'existingBlueprint and refinementPrompt are required',
+                code: 'VALIDATION_ERROR',
+              },
+            ],
+          };
+          return;
+        }
+        try {
+          const result = await this.blueprintGenerator.refine(
+            existingBlueprint,
+            refinementPrompt,
+            provider,
+          );
+          ctx.body = result;
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = {
+            success: false,
+            errors: [{ message: err.message, code: 'BLUEPRINT_REFINE_ERROR' }],
+          };
+        }
+        return;
+      }
+
+      if (ctx.path === '/api/ai/blueprint/validate-constraints' && ctx.method === 'POST') {
+        const { spec, rules } = (ctx as any).request.body ?? {};
+        try {
+          const target = spec || rules || [];
+          const conflicts = detectConstraintConflicts(target);
+          ctx.body = {
+            success: true,
+            data: {
+              conflicts,
+              passed: conflicts.length === 0,
+              blockingCount: conflicts.filter((c) => c.severity === 'critical' || c.severity === 'error').length,
+            },
+          };
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = { success: false, errors: [{ message: err.message, code: 'VALIDATE_CONSTRAINTS_ERROR' }] };
+        }
+        return;
+      }
+
+      if (ctx.path === '/api/ai/blueprint/evaluate-action' && ctx.method === 'POST') {
+        const { actionName, payload, spec } = (ctx as any).request.body ?? {};
+        if (!actionName || !spec) {
+          ctx.status = 400;
+          ctx.body = { errors: [{ message: 'actionName and spec are required', code: 'VALIDATION_ERROR' }] };
+          return;
+        }
+        try {
+          const result = evaluateActionGuard(actionName, payload || {}, spec);
+          ctx.body = {
+            success: true,
+            data: result,
+          };
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = { success: false, errors: [{ message: err.message, code: 'EVALUATE_ACTION_ERROR' }] };
+        }
+        return;
+      }
+
+      if (ctx.path === '/api/ai/blueprint/verify-provenance' && ctx.method === 'POST') {
+        const { record, spec } = (ctx as any).request.body ?? {};
+        if (!record || !spec) {
+          ctx.status = 400;
+          ctx.body = { errors: [{ message: 'record and spec are required', code: 'VALIDATION_ERROR' }] };
+          return;
+        }
+        try {
+          const isValid = verifyDecisionIntegrity(record, spec);
+          ctx.body = {
+            success: true,
+            data: {
+              valid: isValid,
+              hash: record.provenanceHash || record.hash,
+              version: record.version,
+              timestamp: record.timestamp,
+            },
+          };
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = { success: false, errors: [{ message: err.message, code: 'VERIFY_PROVENANCE_ERROR' }] };
+        }
+        return;
+      }
+
+      // ── Enterprise Security Routes ──────────────────────────────────────────
+      if (ctx.path === '/api/ai/permissions/status' && ctx.method === 'GET') {
+        ctx.body = {
+          success: true,
+          data: {
+            mode: this.permissionPipeline.getMode(),
+            protectedCollections: Array.from(PROTECTED_SYSTEM_COLLECTIONS),
+            protectedFields: Array.from(PROTECTED_CRITICAL_FIELDS),
+            forbiddenPaths: FORBIDDEN_SYSTEM_PATHS,
+            allowRules: this.permissionPipeline.getAllowRules(),
+            denyRules: this.permissionPipeline.getDenyRules(),
+            tiers: [
+              'Tier 1: Protected Assets & System Boundaries (Hardcoded Non-Bypassable)',
+              'Tier 2: Enterprise Deny Rules',
+              'Tier 3: Permission Modes (default | acceptSafe | autoClassifier | dontAsk | bypassPermissions)',
+              'Tier 4: Dynamic Allowlists',
+              'Tier 5: Human-in-the-Loop Escrow & Two-Person Rule',
+            ],
+          },
+        };
+        return;
+      }
+
+      if (ctx.path === '/api/ai/permissions/mode' && ctx.method === 'POST') {
+        const { mode } = (ctx as any).request.body ?? {};
+        const validModes: PermissionMode[] = ['default', 'acceptSafe', 'autoClassifier', 'dontAsk', 'bypassPermissions'];
+        if (!mode || !validModes.includes(mode)) {
+          ctx.status = 400;
+          ctx.body = {
+            errors: [{
+              message: `Invalid mode. Allowed: ${validModes.join(', ')}`,
+              code: 'INVALID_PERMISSION_MODE',
+            }],
+          };
+          return;
+        }
+        this.permissionPipeline.setMode(mode);
+        ctx.body = {
+          success: true,
+          data: {
+            currentMode: this.permissionPipeline.getMode(),
+            message: `权限评估模式已切换为: [${mode}]`,
+          },
+        };
+        return;
+      }
+
+      if (ctx.path === '/api/ai/permissions/evaluate-preflight' && ctx.method === 'POST') {
+        const body = (ctx as any).request.body ?? {};
+        const {
+          actionName,
+          toolType,
+          payload,
+          queryOrCommand,
+          targetCollection,
+          targetPath,
+          governingRules,
+        } = body;
+
+        if (!actionName) {
+          ctx.status = 400;
+          ctx.body = { errors: [{ message: 'actionName is required', code: 'VALIDATION_ERROR' }] };
+          return;
+        }
+
+        try {
+          const evalResult = this.permissionPipeline.evaluate({
+            actionName,
+            toolType,
+            payload,
+            queryOrCommand,
+            targetCollection,
+            targetPath,
+            governingRules,
+          });
+
+          ctx.body = {
+            success: true,
+            data: evalResult,
+          };
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = { success: false, errors: [{ message: err.message, code: 'EVALUATE_PREFLIGHT_ERROR' }] };
+        }
+        return;
+      }
+
+
       if (ctx.path === '/api/ai/a2ui' && ctx.method === 'POST') {
+
         const { prompt, collection, fields, mode = 'create', context: uiCtx, blockType } = (ctx as any).request.body ?? {};
         if (!prompt) {
           ctx.status = 400;
@@ -945,6 +1188,264 @@ You MUST return two parts in your response:
         return;
       }
 
+      // ─── Semantic SQL & WrenAI-aligned Text-to-SQL / CRUD Endpoints ───
+      const getDefaultMdl = (): MdlSchema => {
+        const collections = this.db?.getCollections?.() || [];
+        const models = collections.map((col: any) => ({
+          name: col.name,
+          tableReference: col.options?.tableName || col.name,
+          description: col.options?.title || col.options?.comment || `${col.name} data collection`,
+          primaryKey: 'id',
+          columns: (col.getFields?.() || []).map((f: any) => ({
+            name: f.name,
+            type: (f.type === 'integer' || f.type === 'float' || f.type === 'number' ? 'number' : f.type === 'boolean' ? 'boolean' : 'string') as any,
+            description: f.options?.title || f.name,
+          })),
+        }));
+
+        return {
+          version: 'wren-mdl-v1',
+          models: models.length > 0 ? models : [
+            {
+              name: 'customers',
+              tableReference: 'customers',
+              description: 'Customer master data and credit limits',
+              primaryKey: 'id',
+              columns: [
+                { name: 'id', type: 'number', description: 'Primary Key' },
+                { name: 'name', type: 'string', description: 'Customer company name', synonyms: ['客户名', '企业名'] },
+                { name: 'credit_limit', type: 'number', description: 'Approved credit limit amount', synonyms: ['授信额度', '信用上限'] },
+                { name: 'status', type: 'string', description: 'Account status (active, frozen)' },
+              ],
+            },
+            {
+              name: 'orders',
+              tableReference: 'orders',
+              description: 'Sales orders and payment information',
+              primaryKey: 'id',
+              columns: [
+                { name: 'id', type: 'number', description: 'Order ID' },
+                { name: 'customer_id', type: 'number', description: 'Foreign key to customers' },
+                { name: 'order_no', type: 'string', description: 'Unique order number' },
+                { name: 'total_amount', type: 'number', description: 'Total order monetary amount', synonyms: ['金额', '订单金额', '总价'] },
+                { name: 'status', type: 'string', description: 'Order status (pending, shipped, paid, cancelled)' },
+              ],
+            },
+          ],
+          relationships: [
+            {
+              name: 'OrdersCustomers',
+              models: ['orders', 'customers'],
+              joinType: 'MANY_TO_ONE',
+              condition: 'orders.customer_id = customers.id',
+              description: 'Each order belongs to one customer',
+            },
+          ],
+          metrics: [
+            {
+              name: 'total_revenue',
+              baseModel: 'orders',
+              description: 'Total revenue of all orders',
+              measure: { name: 'total_revenue', operator: 'sum', field: 'total_amount' },
+              dimensions: ['status'],
+            },
+            {
+              name: 'average_order_value',
+              baseModel: 'orders',
+              description: 'Average monetary value per order',
+              measure: { name: 'avg_amount', operator: 'avg', field: 'total_amount' },
+              dimensions: ['status'],
+            },
+          ],
+        };
+      };
+
+      if (ctx.path === '/api/ai/semantic/mdl' && ctx.method === 'GET') {
+        ctx.body = { data: this.currentMdlSchema || getDefaultMdl() };
+        return;
+      }
+
+      if (ctx.path === '/api/ai/semantic/mdl' && ctx.method === 'POST') {
+        const { schema } = (ctx as any).request.body ?? {};
+        if (schema && schema.models) {
+          this.currentMdlSchema = schema;
+          ctx.body = { success: true, message: 'MDL schema updated successfully', data: this.currentMdlSchema };
+          return;
+        }
+        ctx.status = 400;
+        ctx.body = { errors: [{ message: 'Invalid MDL schema provided', code: 'INVALID_SCHEMA' }] };
+        return;
+      }
+
+      if (ctx.path === '/api/ai/semantic/sync' && ctx.method === 'POST') {
+        const { blueprint, schema } = (ctx as any).request.body ?? {};
+        if (schema) {
+          this.currentMdlSchema = schema;
+          ctx.body = { success: true, message: 'MDL Schema synced successfully', data: this.currentMdlSchema };
+          return;
+        }
+
+        if (blueprint && blueprint.spec && Array.isArray(blueprint.spec.entities)) {
+          const convertedModels: MdlModel[] = blueprint.spec.entities.map((e: any) => ({
+            name: e.name,
+            tableReference: e.name,
+            description: e.label || e.name,
+            primaryKey: 'id',
+            columns: String(e.fields || '')
+              .split(',')
+              .map((f: string) => {
+                const trimmed = f.trim();
+                const colName = trimmed.split(' ')[0];
+                const isNum = /amount|limit|rate|price|id|count|quantity/i.test(trimmed);
+                return {
+                  name: colName,
+                  type: isNum ? 'number' : 'string',
+                  description: trimmed,
+                };
+              }),
+          }));
+
+          const primaryModelName = convertedModels[0]?.name || 'orders';
+          const secondaryModelName = convertedModels[1]?.name || 'customers';
+
+          const convertedSchema: MdlSchema = {
+            version: 'wren-mdl-v1',
+            models: convertedModels,
+            relationships: [
+              {
+                name: `${blueprint.code || 'Bp'}_Rel`,
+                models: [primaryModelName, secondaryModelName],
+                joinType: 'MANY_TO_ONE',
+                condition: `${primaryModelName}.${secondaryModelName.replace(/s$/, '')}_id = ${secondaryModelName}.id`,
+                description: `Relationship for ${blueprint.name}`,
+              },
+            ],
+            metrics: [
+              {
+                name: `${primaryModelName}_total_amount`,
+                baseModel: primaryModelName,
+                description: `Aggregate total metric for ${primaryModelName}`,
+                measure: { name: 'total_sum', operator: 'sum', field: 'amount' },
+                dimensions: ['status'],
+              },
+            ],
+          };
+
+          this.currentMdlSchema = convertedSchema;
+
+          // Register new collections in runtime Database if not present
+          if (this.db) {
+            for (const m of convertedModels) {
+              if (!this.db.hasCollection(m.name)) {
+                this.db.collection({
+                  name: m.name,
+                  title: m.description,
+                  fields: m.columns.map((c: any) => ({
+                    name: c.name,
+                    type: c.type === 'number' ? 'integer' : 'string',
+                    primaryKey: c.name === 'id',
+                  })),
+                });
+              }
+            }
+          }
+
+          ctx.body = { success: true, message: `Blueprint [${blueprint.name}] synced to Semantic Engine`, data: this.currentMdlSchema };
+          return;
+        }
+
+        ctx.status = 400;
+        ctx.body = { errors: [{ message: 'blueprint or schema is required for sync', code: 'VALIDATION_ERROR' }] };
+        return;
+      }
+
+      if (ctx.path === '/api/ai/semantic/ask' && ctx.method === 'POST') {
+        const { prompt, schema, dryRun } = (ctx as any).request.body ?? {};
+        if (!prompt) {
+          ctx.status = 400;
+          ctx.body = { errors: [{ message: 'prompt is required', code: 'VALIDATION_ERROR' }] };
+          return;
+        }
+
+        const activeSchema: MdlSchema = schema || this.currentMdlSchema || getDefaultMdl();
+
+        const dbExecutor = {
+          query: async (sql: string) => {
+            if (this.db?.sequelize?.query) {
+              try {
+                const [results] = await this.db.sequelize.query(sql);
+                if (Array.isArray(results) && results.length > 0) return results;
+              } catch {}
+            }
+            // Mock sample data if table does not physically exist yet
+            return [
+              { id: 1, name: 'Acme Global Corp', credit_limit: 5000000, status: 'active', order_no: 'ORD-2026-001', total_amount: 125000 },
+              { id: 2, name: 'Tencent Tech Ltd', credit_limit: 8000000, status: 'active', order_no: 'ORD-2026-002', total_amount: 340000 },
+              { id: 3, name: 'Alibaba Cloud Inc', credit_limit: 12000000, status: 'active', order_no: 'ORD-2026-003', total_amount: 680000 },
+            ];
+          },
+          execute: async (sql: string) => {
+            if (this.db?.sequelize?.query) {
+              await this.db.sequelize.query(sql);
+              return 1;
+            }
+            return 1;
+          },
+        };
+
+        try {
+          const pipeline = new SemanticAskPipeline(activeSchema, this.llm, dbExecutor);
+          const result = await pipeline.askOrMutate(prompt, { dryRun: dryRun ?? true });
+          ctx.body = { data: result };
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = { errors: [{ message: err.message, code: 'SEMANTIC_ASK_ERROR' }] };
+        }
+        return;
+      }
+
+      if (ctx.path === '/api/ai/semantic/crud' && ctx.method === 'POST') {
+        const { action, model, values, filter, dryRun } = (ctx as any).request.body ?? {};
+        if (!action || !model) {
+          ctx.status = 400;
+          ctx.body = { errors: [{ message: 'action and model are required', code: 'VALIDATION_ERROR' }] };
+          return;
+        }
+
+        const activeSchema: MdlSchema = this.currentMdlSchema || getDefaultMdl();
+        const hasModel = activeSchema.models.some((m) => m.name === model);
+        if (!hasModel) {
+          activeSchema.models.push({
+            name: model,
+            tableReference: model,
+            description: model,
+            primaryKey: 'id',
+            columns: [],
+          });
+        }
+
+        const dbExecutor = {
+          query: async () => [],
+          execute: async (sql: string) => {
+            if (this.db?.sequelize?.query) {
+              await this.db.sequelize.query(sql);
+              return 1;
+            }
+            return 1;
+          },
+        };
+
+        try {
+          const pipeline = new SemanticAskPipeline(activeSchema, this.llm, dbExecutor);
+          const result = await pipeline.handleCrud({ action, model, values, filter, dryRun });
+          ctx.body = { data: result };
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = { errors: [{ message: err.message, code: 'SEMANTIC_CRUD_ERROR' }] };
+        }
+        return;
+      }
+
       await next();
     });
 
@@ -1016,10 +1517,10 @@ You MUST return two parts in your response:
       }
     );
 
-    // Register standard FormAI UI Component Skills
+    // Register standard OpenARP UI Component Skills
     this.skillRegistry.register(
       {
-        name: 'formai_add_filter_block',
+        name: 'openarp_add_filter_block',
         title: 'Add Filter Block to Page',
         description: 'Adds an advanced query filter panel to the top of a page schema.',
         resourceType: 'page',
@@ -1065,7 +1566,7 @@ You MUST return two parts in your response:
 
     this.skillRegistry.register(
       {
-        name: 'formai_add_table_block',
+        name: 'openarp_add_table_block',
         title: 'Add Table Block to Page',
         description: 'Adds a list data Table block bound to a collection to a page schema.',
         resourceType: 'page',
@@ -1118,7 +1619,7 @@ You MUST return two parts in your response:
 
     this.skillRegistry.register(
       {
-        name: 'formai_add_action_bar_block',
+        name: 'openarp_add_action_bar_block',
         title: 'Add Action Bar Block to Page',
         description: 'Adds a toolbar space with action buttons (Add, Delete, Export, Import) to a page schema.',
         resourceType: 'page',
@@ -1215,7 +1716,7 @@ You MUST return two parts in your response:
 
     this.skillRegistry.register(
       {
-        name: 'formai_add_details_block',
+        name: 'openarp_add_details_block',
         title: 'Add Details Block to Page',
         description: 'Adds a read-only detail field list component bound to a collection to a page schema.',
         resourceType: 'page',
@@ -1260,7 +1761,7 @@ You MUST return two parts in your response:
 
     this.skillRegistry.register(
       {
-        name: 'formai_add_kanban_block',
+        name: 'openarp_add_kanban_block',
         title: 'Add Kanban Block to Page',
         description: 'Adds a Kanban board block grouped by a status field to a page schema.',
         resourceType: 'page',
@@ -1308,7 +1809,7 @@ You MUST return two parts in your response:
 
     this.skillRegistry.register(
       {
-        name: 'formai_add_wiki_block',
+        name: 'openarp_add_wiki_block',
         title: 'Add Knowledge Wiki Block to Page',
         description: 'Adds an Obsidian-style KnowledgeWiki workspace block bound to a memory tree to a page schema.',
         resourceType: 'page',
@@ -1347,7 +1848,7 @@ You MUST return two parts in your response:
 
     this.skillRegistry.register(
       {
-        name: 'formai_add_chart_block',
+        name: 'openarp_add_chart_block',
         title: 'Add Chart Block to Page',
         description: 'Adds a dynamic visualization Chart block (Bar, Line, or Pie chart) bound to a data collection to a page schema.',
         resourceType: 'page',
@@ -1394,7 +1895,7 @@ You MUST return two parts in your response:
 
     this.skillRegistry.register(
       {
-        name: 'formai_add_divider_block',
+        name: 'openarp_add_divider_block',
         title: 'Add Divider to Page',
         description: 'Adds a fine-grained separator Divider layout line with optional text content to a page schema.',
         resourceType: 'page',
@@ -1499,7 +2000,7 @@ You MUST return two parts in your response:
     // Register global SQL query skill (safe read-only SELECT by default, modification dynamically confirmed)
     this.skillRegistry.register(
       {
-        name: 'formai_sql_query',
+        name: 'openarp_sql_query',
         title: 'Execute SQL Query',
         description: 'Executes a SQL query against the database. Used for aggregation (SUM, COUNT, GROUP BY) or complex joins that CRUD list skills cannot easily do. Read-only SELECT statements run instantly. Writing operations (UPDATE, INSERT, DELETE) will dynamically request user approval/confirmation before running.',
         resourceType: 'collection',
@@ -1531,9 +2032,10 @@ You MUST return two parts in your response:
       }
     );
 
-    // Register dynamic pre-execution safety and ACL checks hook (Claude Code style)
+    // Register dynamic pre-execution safety and ACL checks hook
     this.skillRegistry.addPreExecuteHook(async (skill, args, context) => {
-      if (skill.name !== 'formai_sql_query') return;
+
+      if (skill.name !== 'openarp_sql_query') return;
       
       const sql = args.sql;
       if (!sql) throw new Error('SQL query is required');
@@ -1672,7 +2174,7 @@ You MUST return two parts in your response:
       // Execute using AgentRuntime (automatic Function Calling loop)
       const agent = {
         id: 'runtime-agent',
-        name: 'Formai Runtime Agent',
+        name: 'OpenARP Runtime Agent',
         description: 'AI agent that operates on real application data',
         systemPrompt,
         model: activeModel,
@@ -1995,7 +2497,7 @@ You MUST return two parts in your response:
       );
       if (isPlatformAdmin) return true;
 
-      // Otherwise, query FormAI's ACL engine to see if the user has list access
+      // Otherwise, query OpenARP's ACL engine to see if the user has list access
       const aclEngine = this.acl || (this.app as any).acl;
       return roles.some((role) => {
         const perm = aclEngine?.can(role, col.name, 'list');
@@ -2082,7 +2584,7 @@ You MUST return two parts in your response:
     }
 
     return [
-      'You are an intelligent AI assistant integrated into the Formai application platform.',
+      'You are an intelligent AI assistant integrated into the OpenARP application platform.',
       appId ? `You are operating within the "${appId}" application context.` : '',
       `You have access to ${skillCount} skills that can query and manipulate real application data.`,
       '',

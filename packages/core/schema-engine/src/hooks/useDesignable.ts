@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { ISchema } from '@formai/shared';
+import { ISchema } from '@openarp/shared';
 
 export interface DesignableContextValue {
   designable: boolean;

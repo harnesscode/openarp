@@ -1,8 +1,8 @@
 {
-  "name": "@formai/database",
+  "name": "@openarp/database",
   "version": "0.1.0",
   "private": true,
-  "description": "Formai database layer with Sequelize and pgvector support",
+  "description": "OpenARP database layer with Sequelize and pgvector support",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -22,7 +22,9 @@
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.8",
-    "@formai/shared": "workspace:*",
+    "@electric-sql/pglite-pgvector": "^0.0.10",
+    "@electric-sql/pglite-socket": "^0.2.12",
+    "@openarp/shared": "workspace:*",
     "bcrypt": "^5.1.0",
     "pg": "^8.12.0",
     "pg-hstore": "^2.3.4",

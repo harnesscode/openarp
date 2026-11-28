@@ -2,7 +2,7 @@ import type { Context, Next } from 'koa';
 import { PassThrough } from 'stream';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
-import { PiAgentService } from '@formai/plugin-pi';
+import { PiAgentService } from '@openarp/plugin-pi';
 import { exportAppToWorkspace } from './workspace-sync';
 import {
   matchDomainTemplate,
@@ -11,7 +11,7 @@ import {
   validateBlueprintIntegrity,
   autoRepairBlueprint,
   type DomainTemplate,
-} from '@formai/ai';
+} from '@openarp/ai';
 
 
 
@@ -21,11 +21,11 @@ const slugify = (text: string) => {
 };
 
 const semanticMap: Record<string, string[]> = {
-  '采购': ['purchase', 'supplier', 'procure'],
-  '销售': ['sale', 'customer', 'customer_id'],
-  '库存': ['inventory', 'product', 'warehouse', 'stock'],
-  '物流': ['shipping', 'logistics', 'delivery', 'transport'],
-  '财务': ['financial', 'account', 'journal', 'billing', 'invoice'],
+  purchase: ['purchase', 'supplier', 'procure'],
+  sales: ['sale', 'customer', 'customer_id'],
+  inventory: ['inventory', 'product', 'warehouse', 'stock'],
+  logistics: ['shipping', 'logistics', 'delivery', 'transport'],
+  finance: ['financial', 'account', 'journal', 'billing', 'invoice'],
 };
 
 const DbBlueprintSchema = z.object({
@@ -217,7 +217,7 @@ const generateWikiPageSchema = (title: string, wikiCollectionName: string) => {
 };
 
 const generateDefaultPageSchema = (title: string, collectionName?: string, fields?: any[]) => {
-  const isKanban = /kanban|board|tasks|看板|任务看板/i.test(title);
+  const isKanban = /kanban|board|tasks|pipeline/i.test(title);
 
   if (isKanban) {
     return {
@@ -519,7 +519,7 @@ async function logCompilationToWiki(db: any, app: any, blueprint: any, compilati
   logContent += `> **Application**: ${app.title} (ID: ${app.id})\n`;
   logContent += `> **Trigger Time**: ${timestamp}\n\n`;
 
-  logContent += `This build note records the compilation results and database/UI alterations executed by the FormAI Compiler. Go back to [[System Overview]] for the consolidated application status.\n\n`;
+  logContent += `This build note records the compilation results and database/UI alterations executed by the OpenARP Compiler. Go back to [[System Overview]] for the consolidated application status.\n\n`;
 
   logContent += `## 🗃️ 1. Database Schema Alterations\n`;
   if (collections.length > 0) {
@@ -572,7 +572,7 @@ async function logCompilationToWiki(db: any, app: any, blueprint: any, compilati
     logContent += `No workflows registered in this build.\n\n`;
   }
 
-  logContent += `## 📋 4. FormAI Compile Logs Timeline\n`;
+  logContent += `## 📋 4. OpenARP Compile Logs Timeline\n`;
   logContent += `\`\`\`text\n`;
   compilationLogs.forEach((l) => {
     logContent += `${l}\n`;
@@ -602,7 +602,7 @@ async function logCompilationToWiki(db: any, app: any, blueprint: any, compilati
   let overviewContent = `# 🌐 System Overview: ${app.title}\n\n`;
   overviewContent += `Welcome to the Obsidian-Style KnowledgeWiki space of the **${app.title}** application. This workspace contains deterministically synced records describing the overall application design system, databases, UI menus, and process automation rules.\n\n`;
   overviewContent += `> [!NOTE]\n`;
-  overviewContent += `> This documentation is dynamically maintained by the FormAI Compiler. Every time a build or modification is successfully compiled, a corresponding history trace is appended to [[System Build Log History]].\n\n`;
+  overviewContent += `> This documentation is dynamically maintained by the OpenARP Compiler. Every time a build or modification is successfully compiled, a corresponding history trace is appended to [[System Build Log History]].\n\n`;
 
   overviewContent += `## 🗃️ Core Entities & Databases\n`;
   overviewContent += `These are the main relational collections serving the business context of ${app.title}:\n\n`;
@@ -673,7 +673,7 @@ async function logCompilationToWiki(db: any, app: any, blueprint: any, compilati
   // 3. Create or update [[System Build Log History]] node
   const historyTitle = 'System Build Log History';
   let historyContent = `# 🕒 System Build Log History\n\n`;
-  historyContent += `This page keeps an audit trail of all FormAI orchestrator compilations. Click on any log to inspect its timeline and specific schema changes.\n\n`;
+  historyContent += `This page keeps an audit trail of all OpenARP orchestrator compilations. Click on any log to inspect its timeline and specific schema changes.\n\n`;
   
   let historyNodes = await memoryNodesRepo.find({
     filter: { type: 'activity', title: { $like: 'System Build - %' } },
@@ -1795,8 +1795,8 @@ ${JSON.stringify(flowSchemaCodex, null, 2)}`;
                 }
 
                 // Check character overlap for non-noisy keywords
-                const cleanTitle = titleLower.replace(/管理|列表|查询|页面|app/gi, '');
-                const cleanBColTitle = bColTitleLower.replace(/管理|列表|查询|页面|app/gi, '');
+                const cleanTitle = titleLower.replace(/management|list|query|page|app/gi, '');
+                const cleanBColTitle = bColTitleLower.replace(/management|list|query|page|app/gi, '');
                 if (cleanTitle && cleanBColTitle) {
                   const overlapCount = [...cleanTitle].filter(char => cleanBColTitle.includes(char)).length;
                   if (overlapCount > 0) {
@@ -1897,8 +1897,8 @@ ${JSON.stringify(flowSchemaCodex, null, 2)}`;
               }
 
               // Check character overlap for non-noisy keywords
-              const cleanTitle = titleLower.replace(/管理|列表|查询|页面|app/gi, '');
-              const cleanBColTitle = bColTitleLower.replace(/管理|列表|查询|页面|app/gi, '');
+              const cleanTitle = titleLower.replace(/management|list|query|page|app/gi, '');
+              const cleanBColTitle = bColTitleLower.replace(/management|list|query|page|app/gi, '');
               if (cleanTitle && cleanBColTitle) {
                 const overlapCount = [...cleanTitle].filter(char => cleanBColTitle.includes(char)).length;
                 if (overlapCount > 0) {
@@ -2052,7 +2052,7 @@ ${JSON.stringify(flowSchemaCodex, null, 2)}`;
     }
 
     // 6. Generate and save Markdown Blueprint document to DB
-    let md = `# 🌐 Formai Application Blueprint: ${app.title}\n\n`;
+    let md = `# 🌐 OpenARP Application Blueprint: ${app.title}\n\n`;
     md += `## 🎯 1. User Scenarios & Product Value\n`;
     md += `This application serves the business needs of "${app.title}", supporting core user scenarios such as:\n`;
     for (const col of blueprint.collections) {
@@ -2061,7 +2061,7 @@ ${JSON.stringify(flowSchemaCodex, null, 2)}`;
     md += `\n`;
 
     md += `## ⚡ 2. Business Logic & AI Skills\n`;
-    md += `Formai is an AI-native platform where core business actions are represented as **Skills** that users or buttons can execute.\n\n`;
+    md += `OpenARP is an AI-native platform where core business actions are represented as **Skills** that users or buttons can execute.\n\n`;
     md += `### Auto-generated CRUD Skills\n`;
     md += `Each collection automatically supports standard data operations:\n`;
     for (const col of blueprint.collections) {
@@ -2080,7 +2080,7 @@ ${JSON.stringify(flowSchemaCodex, null, 2)}`;
     }
 
     md += `## 🗃️ 3. Functional Design\n`;
-    md += `> [!NOTE]\n> The Formai engine dynamically compiles and syncs these underlying technical capabilities in the background to support the scenarios and skills defined above.\n\n`;
+    md += `> [!NOTE]\n> The OpenARP engine dynamically compiles and syncs these underlying technical capabilities in the background to support the scenarios and skills defined above.\n\n`;
     
     md += `### A. Data Entities (Collections)\n`;
     for (const col of blueprint.collections) {
@@ -2671,17 +2671,17 @@ Current Application Structure:
 ${JSON.stringify(currentStructure, null, 2)}
 
 Provide a clear, high-level summary of the proposed modifications in the same language used in the new blueprint (e.g. English or Chinese). Categorize the changes into the following sections:
-- **Database Tables & Fields (数据库表与字段)**
-- **Navigation Menus & Pages (导航菜单与页面)**
-- **Automated Workflows (自动化工作流)**
+- **Database Tables & Fields**
+- **Navigation Menus & Pages**
+- **Automated Workflows**
 
-Also, add a "⚠️ Risk Warning / 风险提示" section if there are any destructive changes (such as missing/deleted tables or changed column types) that could potentially affect existing data. If everything is safe, state that the migration is safe and incremental.
+Also, add a "⚠️ Risk Warning" section if there are any destructive changes (such as missing/deleted tables or changed column types) that could potentially affect existing data. If everything is safe, state that the migration is safe and incremental.
 
 Be concise, clear, and professional. Do not use any HTML tags. Output raw Markdown only.`;
 
       console.log("[AI App Auto-Update] Generating dry-run comparison summary...");
       const response = await llm.chat([
-        { role: 'system', content: 'You are an expert enterprise software architect and FormAI platform compiler.' },
+        { role: 'system', content: 'You are an expert enterprise software architect and OpenARP platform compiler.' },
         { role: 'user', content: userPrompt }
       ], { temperature: 0.2 });
 

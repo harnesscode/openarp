@@ -1,5 +1,5 @@
-import { Plugin } from '@formai/plugin';
-import { AuthManager, BasicAuth, authMiddleware } from '@formai/auth';
+import { Plugin } from '@openarp/plugin';
+import { AuthManager, BasicAuth, authMiddleware } from '@openarp/auth';
 import type { Context, Next } from 'koa';
 
 /**
@@ -13,7 +13,7 @@ export default class AuthPlugin extends Plugin {
     const config = this.options as any;
 
     const jwtConfig = config.jwt ?? {
-      secret: process.env.JWT_SECRET || 'formai-dev-secret',
+      secret: process.env.JWT_SECRET || 'openarp-dev-secret',
       expiresIn: '7d',
       refreshExpiresIn: '30d',
     };
@@ -83,10 +83,10 @@ export default class AuthPlugin extends Plugin {
           return;
         }
         const repo = this.db.getRepository('users');
-        const freshUser = await repo.findById(user.id);
+        const freshUser = await repo.findById(user.id).catch(() => null);
         if (!freshUser) {
-          ctx.status = 404;
-          ctx.body = { errors: [{ message: 'User not found', code: 'NOT_FOUND' }] };
+          // If in single-user mode or local fallback user
+          ctx.body = { data: user };
           return;
         }
         const { password: _, ...safeUser } = freshUser as any;

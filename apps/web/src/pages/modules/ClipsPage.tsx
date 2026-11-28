@@ -182,7 +182,7 @@ export const ClipsPage: React.FC = () => {
 
   const handleConvertToTicket = async (actionItem: ClipActionItem) => {
     try {
-      // Simulate creating record in FormAI collection
+      // Simulate creating record in OpenARP collection
       const newRecordId = `TICKET-${Math.floor(1000 + Math.random() * 9000)}`;
       
       const updatedClips = clips.map((clip) => {
@@ -201,7 +201,7 @@ export const ClipsPage: React.FC = () => {
       const updatedSelected = updatedClips.find((c) => c.id === selectedClip.id);
       if (updatedSelected) setSelectedClip(updatedSelected);
 
-      message.success(`✨ Created FormAI Maintenance Ticket: ${newRecordId}`);
+      message.success(`✨ Created OpenARP Maintenance Ticket: ${newRecordId}`);
     } catch {
       message.error('Failed to convert action item');
     }
@@ -219,7 +219,7 @@ export const ClipsPage: React.FC = () => {
     const newClip: ClipItem = {
       id: newId,
       title: `Field Inspection Recording - ${new Date().toLocaleTimeString()}`,
-      description: 'Captured via FormAI Screen & Audio Recorder',
+      description: 'Captured via OpenARP Screen & Audio Recorder',
       videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
       duration,
       createdAt: new Date().toLocaleString(),
@@ -261,7 +261,7 @@ export const ClipsPage: React.FC = () => {
           <Space align="center">
             <VideoCameraOutlined style={{ fontSize: 24, color: token.colorPrimary }} />
             <Title level={3} style={{ margin: 0 }}>Inspection Clips & AI Work Orders</Title>
-            <Tag color="blue">FormAI Internalized Module</Tag>
+            <Tag color="blue">OpenARP Internalized Module</Tag>
           </Space>
           <Paragraph type="secondary" style={{ margin: '4px 0 0 32px' }}>
             Capture field video & audio, auto-transcribe with AI, and convert action items directly into business tickets.

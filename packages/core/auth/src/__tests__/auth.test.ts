@@ -4,7 +4,7 @@ import { hashPassword, comparePassword } from '../password';
 import { authMiddleware, requireAuth } from '../middleware';
 import { AuthManager } from '../auth-manager';
 import { BasicAuth } from '../basic-auth';
-import type { AuthConfig } from '@formai/shared';
+import type { AuthConfig } from '@openarp/shared';
 
 // ---------------------------------------------------------------------------
 // TokenManager

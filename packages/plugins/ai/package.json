@@ -1,7 +1,7 @@
 {
-  "name": "@formai/plugin-ai",
+  "name": "@openarp/plugin-ai",
   "version": "0.1.0",
-  "description": "AI plugin for Formai — wires LLMManager, A2Data, A2UI, A2Flow engines with REST API",
+  "description": "AI plugin for OpenARP — wires LLMManager, A2Data, A2UI, A2Flow engines with REST API",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -18,9 +18,9 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@formai/shared": "workspace:*",
-    "@formai/plugin": "workspace:*",
-    "@formai/ai": "workspace:*",
+    "@openarp/shared": "workspace:*",
+    "@openarp/plugin": "workspace:*",
+    "@openarp/ai": "workspace:*",
     "ws": "^8.18.0"
   },
   "devDependencies": {

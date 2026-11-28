@@ -1,7 +1,7 @@
 {
-  "name": "@formai/shared",
+  "name": "@openarp/shared",
   "version": "0.1.0",
-  "description": "Formai shared utilities and common types",
+  "description": "OpenARP shared utilities and common types",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

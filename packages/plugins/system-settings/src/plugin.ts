@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { Context, Next } from 'koa';
 import { settingsCollection } from './collections/settings';
 import * as settingsActions from './actions/settings';
@@ -101,7 +101,7 @@ export default class SystemSettingsPlugin extends Plugin {
 
     // Seed default settings
     const defaults = [
-      { key: 'appName', value: 'Formai', group: 'general' },
+      { key: 'appName', value: 'OpenARP', group: 'general' },
       { key: 'appLogo', value: null, group: 'general' },
       { key: 'language', value: 'en-US', group: 'general' },
       { key: 'theme', value: 'light', group: 'ui' },

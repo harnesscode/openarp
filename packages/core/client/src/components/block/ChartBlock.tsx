@@ -41,8 +41,8 @@ export const ChartBlock: React.FC<ChartBlockProps> = ({
         setFilterState(filter || {});
       }
     };
-    window.addEventListener('formai-filter-change', handleFilterChange);
-    return () => window.removeEventListener('formai-filter-change', handleFilterChange);
+    window.addEventListener('openarp-filter-change', handleFilterChange);
+    return () => window.removeEventListener('openarp-filter-change', handleFilterChange);
   }, [collection]);
 
   useEffect(() => {

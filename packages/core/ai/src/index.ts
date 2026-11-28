@@ -9,14 +9,14 @@ export type { AnthropicConfig } from './llm/providers/anthropic';
 export { QwenProvider } from './llm/providers/qwen';
 export { MockLLMProvider } from './llm/providers/mock';
 export { generateStructured, zodToJsonSchema } from './llm/structured-output';
-export { FormAiLanguageModelBridge, createFormAiLanguageModelProvider } from './llm/formai-provider-bridge';
+export { OpenArpLanguageModelBridge, createOpenArpLanguageModelProvider } from './llm/openarp-provider-bridge';
 export type {
   LanguageModelV1CallOptions,
   LanguageModelV1GenerateResult,
   LanguageModelV1StreamResult,
   LanguageModelV1StreamPart,
-  FormAiBridgeOptions,
-} from './llm/formai-provider-bridge';
+  OpenArpBridgeOptions,
+} from './llm/openarp-provider-bridge';
 
 // A2Data
 export { A2DataEngine } from './a2data/engine';
@@ -49,7 +49,7 @@ export { CritiqueEvaluator } from './agent/evaluator';
 export { VectorMemory } from './memory/vector-memory';
 export type { VectorSearchResult } from './memory/vector-memory';
 
-// Permissions
+// Permissions & Enterprise Guard
 export { AIPermissionManager } from './permissions/ai-permission-manager';
 export type { AIPermissionConfig, RoleAIPermission, ToolPermissionConfig } from './permissions/ai-permission-manager';
 export { BuilderAIPermission } from './permissions/builder-ai';
@@ -57,6 +57,26 @@ export type { BuilderAIConfig, AuditEntry } from './permissions/builder-ai';
 export { ApprovalManager } from './permissions/approval';
 export type { ApprovalRequest, ApprovalStatus, ContentType } from './permissions/approval';
 export { aiPermissionMiddleware } from './permissions/middleware';
+export {
+  EnterprisePermissionPipeline,
+  type PermissionMode,
+
+  type PipelineEvaluationResult,
+  PreflightGuardEngine,
+  type PreflightGuardResult,
+  type PreflightCheckContext,
+  type PreflightViolation,
+  DecoupledRiskClassifier,
+  type OperationRiskAssessment,
+  type RiskTier,
+  type BlastRadius,
+  PROTECTED_SYSTEM_COLLECTIONS,
+  PROTECTED_CRITICAL_FIELDS,
+  FORBIDDEN_SYSTEM_PATHS,
+  checkProtectedAsset,
+  type ProtectedAssetCheckResult,
+} from './permissions';
+
 
 // Runtime Skills
 export { ResourceSkillRegistry } from './skills/resource-skill-registry';
@@ -69,16 +89,10 @@ export type { SkillLogEntry } from './skills/skill-logger';
 // Domain Templates & Quality Baseline (ARP Phase 1)
 export * from './templates';
 
-// Proactive Runtime & Twin Graph Decision System (ARP Phase 2)
-export { ExternalDataConnector } from './connectors/external-data';
-export type {
-  ExternalDataSource,
-  TransformRule,
-  SyncResult,
-  SyncStrategy,
-} from './connectors/external-data';
+// Proactive Runtime & Decision System (ARP Phase 2)
 export { DecisionSimulationEngine } from './agent/decision-engine';
 export type {
+  ExternalDataSourceConnector,
   DecisionRequest,
   DecisionConstraint,
   ScenarioOption,
@@ -94,14 +108,7 @@ export type {
   InspectionResult,
 } from './agent/proactive-runner';
 
-// Ecosystem & Platformization (ARP Phase 3)
-export { BlueprintMarketplace } from './marketplace/marketplace';
-export type {
-  MarketplaceBlueprintPackage,
-  MarketplaceFilter,
-  DeploymentOptions,
-  DeploymentResult,
-} from './marketplace/types';
+// Blueprint Diff & Incremental Compiler (ARP Phase 3)
 export { computeBlueprintDiff } from './compiler/blueprint-diff';
 export type {
   BlueprintDiff,
@@ -112,20 +119,14 @@ export type {
 } from './compiler/blueprint-diff';
 export { IncrementalCompiler } from './compiler/incremental-compiler';
 export type { IncrementalMigrationResult } from './compiler/incremental-compiler';
-export { TenantAgentGovernanceManager } from './governance/tenant-governance';
-export type {
-  TenantAgentGovernanceConfig,
-  AgentQuota,
-  DataIsolationRule,
-  AuditPolicy,
-  AgentActivityLog,
-} from './governance/tenant-governance';
 
 // Relational Cross-Validation & Healing
 export { validateBlueprintIntegrity, autoRepairBlueprint } from './validation/cross-validator';
 export type { ValidationError, BlueprintValidationResult } from './validation/cross-validator';
 export type { DataChangeEvent } from './agent/proactive-runner';
 
+// WrenAI-compatible TypeScript Native Semantic Modeling & Text-to-SQL Engine
+export * from './semantic-sql';
 
-
-
+// Natural Language Business Blueprint Studio Generator (ARP Phase 4)
+export * from './blueprint';

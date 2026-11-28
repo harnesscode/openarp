@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef } from 'react';
-import { ISchema } from '@formai/shared';
+import { ISchema } from '@openarp/shared';
 import { useDesignable } from '../hooks/useDesignable';
 
 export interface DesignableNodeProps {

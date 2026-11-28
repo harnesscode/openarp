@@ -3,7 +3,7 @@ import { ClipsService } from '../services/clips-service';
 import { AnalyticsService } from '../services/analytics-service';
 import { FormsService } from '../services/forms-service';
 
-describe('@formai/plugin-agent-modules Services', () => {
+describe('@openarp/plugin-agent-modules Services', () => {
   describe('ClipsService', () => {
     it('creates a clip and updates its transcript and chapters', async () => {
       const service = new ClipsService();

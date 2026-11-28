@@ -1,4 +1,4 @@
-import type { AIAgent, AgentResult, AIMessage, ToolDefinition, TokenUsage } from '@formai/shared';
+import type { AIAgent, AgentResult, AIMessage, ToolDefinition, TokenUsage } from '@openarp/shared';
 import type { LLMManager } from '../llm/manager';
 import { ToolRegistry, type ToolHandler } from './tool-registry';
 

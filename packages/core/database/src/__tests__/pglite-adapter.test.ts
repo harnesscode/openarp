@@ -53,8 +53,8 @@ describe('PGlite Adapter', () => {
       );
     `);
 
-    await exec.query('INSERT INTO test_users (name, email) VALUES ($1, $2)', ['Alice', 'alice@formai.io']);
-    await exec.query('INSERT INTO test_users (name, email) VALUES ($1, $2)', ['Bob', 'bob@formai.io']);
+    await exec.query('INSERT INTO test_users (name, email) VALUES ($1, $2)', ['Alice', 'alice@openarp.io']);
+    await exec.query('INSERT INTO test_users (name, email) VALUES ($1, $2)', ['Bob', 'bob@openarp.io']);
 
     const result = await exec.query<{ id: number; name: string; email: string }>(
       'SELECT name, email FROM test_users ORDER BY id ASC'
@@ -62,7 +62,7 @@ describe('PGlite Adapter', () => {
 
     expect(result.rows).toHaveLength(2);
     expect(result.rows[0].name).toBe('Alice');
-    expect(result.rows[1].email).toBe('bob@formai.io');
+    expect(result.rows[1].email).toBe('bob@openarp.io');
     expect(result.rowCount).toBe(2);
   });
 });

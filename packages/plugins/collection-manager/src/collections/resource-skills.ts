@@ -1,4 +1,4 @@
-import type { CollectionOptions } from '@formai/shared';
+import type { CollectionOptions } from '@openarp/shared';
 
 /**
  * resource_skills metadata collection

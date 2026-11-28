@@ -1,13 +1,13 @@
-export const FORMAI_VERSION = '0.1.0';
-export const FORMAI_NAME = 'Formai';
-export { type DeepPartial, isObject, delay } from '@formai/shared';
+export const OPENARP_VERSION = '0.1.0';
+export const OPENARP_NAME = 'OpenARP';
+export { type DeepPartial, isObject, delay } from '@openarp/shared';
 
 export interface SDKConfig {
   apiUrl: string;
   apiKey?: string;
 }
 
-export class FormaiSDK {
+export class OpenarpSDK {
   private config: SDKConfig;
 
   constructor(config: SDKConfig) {
@@ -19,4 +19,4 @@ export class FormaiSDK {
   }
 }
 
-export default FormaiSDK;
+export default OpenarpSDK;

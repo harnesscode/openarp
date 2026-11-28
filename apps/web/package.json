@@ -1,8 +1,8 @@
 {
-  "name": "@formai/app-web",
+  "name": "@openarp/app-web",
   "version": "0.1.0",
   "private": true,
-  "description": "Formai web application",
+  "description": "OpenARP web application",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -14,8 +14,9 @@
   },
   "dependencies": {
     "@ant-design/icons": "^5.4.0",
-    "@formai/client": "workspace:*",
-    "@formai/sdk": "workspace:*",
+    "@openarp/client": "workspace:*",
+    "@openarp/sdk": "workspace:*",
+    "@openarp/shared": "workspace:*",
     "antd": "^5.20.0",
     "react": "^18.3.0",
     "react-dom": "^18.3.0",

@@ -1,4 +1,4 @@
-import type { AIMessage, AIMessageChunk, ChatOptions } from '@formai/shared';
+import type { AIMessage, AIMessageChunk, ChatOptions } from '@openarp/shared';
 import { z } from 'zod';
 import type { LLMProvider } from './provider';
 import { generateStructured } from './structured-output';

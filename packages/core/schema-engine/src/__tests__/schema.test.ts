@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { ISchema } from '@formai/shared';
+import { ISchema } from '@openarp/shared';
 import { Schema } from '../schema';
 
 // ---------------------------------------------------------------------------

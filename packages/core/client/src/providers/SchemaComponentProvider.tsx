@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { ComponentRegistryContext, getComponentRegistry } from '@formai/schema-engine';
+import { ComponentRegistryContext, getComponentRegistry } from '@openarp/schema-engine';
 import { registerCoreComponents } from '../components';
 
 export interface SchemaComponentProviderProps {

@@ -3,7 +3,7 @@ import type {
   SkillContext,
   ToolDefinition,
   SkillConfirmationRequest,
-} from '@formai/shared';
+} from '@openarp/shared';
 import { randomUUID } from 'crypto';
 
 /** Runtime entry for registered skills (including executable handler) */

@@ -1,4 +1,4 @@
-import type { AIMessage, AIMessageChunk, ChatOptions } from '@formai/shared';
+import type { AIMessage, AIMessageChunk, ChatOptions } from '@openarp/shared';
 import type { LLMManager } from './manager';
 
 /**
@@ -74,7 +74,7 @@ export interface LanguageModelV1StreamResult {
   warnings?: any[];
 }
 
-export interface FormAiBridgeOptions {
+export interface OpenArpBridgeOptions {
   providerName?: string;
   tenantId?: string;
   orgId?: string;
@@ -83,22 +83,22 @@ export interface FormAiBridgeOptions {
 }
 
 /**
- * Standard LanguageModelV1 implementation backed by FormAI's enterprise LLMManager.
+ * Standard LanguageModelV1 implementation backed by OpenARP's enterprise LLMManager.
  * Connects Qwen, DeepSeek, OpenAI, Anthropic, and BYOK tenants to any Vercel AI SDK runtime.
  */
-export class FormAiLanguageModelBridge {
+export class OpenArpLanguageModelBridge {
   readonly specificationVersion = 'v1' as const;
   readonly defaultObjectGenerationMode = 'json' as const;
 
   constructor(
     public readonly llmManager: LLMManager,
     public readonly modelId: string = 'qwen-plus',
-    public readonly provider: string = 'formai-gateway',
-    public readonly options: FormAiBridgeOptions = {}
+    public readonly provider: string = 'openarp-gateway',
+    public readonly options: OpenArpBridgeOptions = {}
   ) {}
 
   /**
-   * Translates AI SDK LanguageModelV1 prompt messages into FormAI AIMessage format.
+   * Translates AI SDK LanguageModelV1 prompt messages into OpenARP AIMessage format.
    */
   private convertPromptToMessages(prompt: LanguageModelV1PromptMessage[]): AIMessage[] {
     const messages: AIMessage[] = [];
@@ -175,7 +175,7 @@ export class FormAiLanguageModelBridge {
   }
 
   /**
-   * Synchronous turn completion via FormAI LLMManager.
+   * Synchronous turn completion via OpenARP LLMManager.
    */
   async doGenerate(options: LanguageModelV1CallOptions): Promise<LanguageModelV1GenerateResult> {
     const messages = this.convertPromptToMessages(options.prompt);
@@ -277,9 +277,9 @@ export class FormAiLanguageModelBridge {
 /**
  * Creates a LanguageModelV1 provider factory function compatible with Agent-Native
  */
-export function createFormAiLanguageModelProvider(llmManager: LLMManager, defaultOptions?: FormAiBridgeOptions) {
-  return (modelId: string = 'qwen-plus', options?: FormAiBridgeOptions) => {
-    return new FormAiLanguageModelBridge(llmManager, modelId, 'formai-gateway', {
+export function createOpenArpLanguageModelProvider(llmManager: LLMManager, defaultOptions?: OpenArpBridgeOptions) {
+  return (modelId: string = 'qwen-plus', options?: OpenArpBridgeOptions) => {
+    return new OpenArpLanguageModelBridge(llmManager, modelId, 'openarp-gateway', {
       ...defaultOptions,
       ...options,
     });

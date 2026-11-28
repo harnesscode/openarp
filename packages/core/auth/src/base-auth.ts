@@ -1,4 +1,4 @@
-import { User, AuthConfig } from '@formai/shared';
+import { User, AuthConfig } from '@openarp/shared';
 
 export abstract class BaseAuth {
   constructor(protected config: AuthConfig) {}

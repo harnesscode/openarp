@@ -1,4 +1,4 @@
-import { ISchema, Reaction } from '@formai/shared';
+import { ISchema, Reaction } from '@openarp/shared';
 
 /**
  * Creates a safe expression evaluator bound to the given scope.

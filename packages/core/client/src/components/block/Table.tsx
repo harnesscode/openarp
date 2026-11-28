@@ -67,8 +67,8 @@ export const Table: React.FC<TableProps> = ({
         setFilterState(filter || {});
       }
     };
-    window.addEventListener('formai-filter-change', handleFilterChange);
-    return () => window.removeEventListener('formai-filter-change', handleFilterChange);
+    window.addEventListener('openarp-filter-change', handleFilterChange);
+    return () => window.removeEventListener('openarp-filter-change', handleFilterChange);
   }, [collection]);
 
   useEffect(() => {
@@ -191,8 +191,8 @@ export const Table: React.FC<TableProps> = ({
     ? {
         type: 'checkbox',
         onChange: (selectedRowKeys: any[]) => {
-          (window as any).formaiSelectedRowKeys = selectedRowKeys;
-          window.dispatchEvent(new CustomEvent('formai-selection-change', { detail: selectedRowKeys }));
+          (window as any).openarpSelectedRowKeys = selectedRowKeys;
+          window.dispatchEvent(new CustomEvent('openarp-selection-change', { detail: selectedRowKeys }));
         },
       }
     : undefined;

@@ -127,7 +127,7 @@ export class BackupService {
       return {
         host: opts.host || process.env['DB_HOST'] || 'localhost',
         port: Number(opts.port) || Number(process.env['DB_PORT']) || 5432,
-        database: opts.database || process.env['DB_DATABASE'] || 'formai',
+        database: opts.database || process.env['DB_DATABASE'] || 'openarp',
         username: opts.username || process.env['DB_USERNAME'] || 'postgres',
         password: opts.password || process.env['DB_PASSWORD'],
       };
@@ -135,7 +135,7 @@ export class BackupService {
       return {
         host: process.env['DB_HOST'] || 'localhost',
         port: Number(process.env['DB_PORT']) || 5432,
-        database: process.env['DB_DATABASE'] || 'formai',
+        database: process.env['DB_DATABASE'] || 'openarp',
         username: process.env['DB_USERNAME'] || 'postgres',
         password: process.env['DB_PASSWORD'],
       };

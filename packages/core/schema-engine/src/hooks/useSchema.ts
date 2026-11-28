@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { ISchema } from '@formai/shared';
+import { ISchema } from '@openarp/shared';
 import { Schema } from '../schema';
 
 export function useSchema(initialSchema: ISchema) {

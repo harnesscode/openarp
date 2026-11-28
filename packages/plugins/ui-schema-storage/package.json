@@ -1,7 +1,7 @@
 {
-  "name": "@formai/plugin-ui-schema-storage",
+  "name": "@openarp/plugin-ui-schema-storage",
   "version": "0.1.0",
-  "description": "UI schema persistence plugin for Formai",
+  "description": "UI schema persistence plugin for OpenARP",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -18,8 +18,8 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@formai/shared": "workspace:*",
-    "@formai/plugin": "workspace:*"
+    "@openarp/shared": "workspace:*",
+    "@openarp/plugin": "workspace:*"
   },
   "devDependencies": {
     "@types/koa": "^2.15.0",

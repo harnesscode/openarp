@@ -1,8 +1,8 @@
 {
-  "name": "@formai/schema-engine",
+  "name": "@openarp/schema-engine",
   "version": "0.1.0",
   "private": true,
-  "description": "Formai schema engine - React-based recursive schema renderer",
+  "description": "OpenARP schema engine - React-based recursive schema renderer",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -21,7 +21,7 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@formai/shared": "workspace:*"
+    "@openarp/shared": "workspace:*"
   },
   "peerDependencies": {
     "react": "^18.0.0"

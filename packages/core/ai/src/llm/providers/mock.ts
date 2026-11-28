@@ -1,4 +1,4 @@
-import type { AIMessage, AIMessageChunk, ChatOptions, EmbeddingResult } from '@formai/shared';
+import type { AIMessage, AIMessageChunk, ChatOptions, EmbeddingResult } from '@openarp/shared';
 import { BaseLLMProvider } from '../provider';
 
 export class MockLLMProvider extends BaseLLMProvider {
@@ -17,11 +17,117 @@ export class MockLLMProvider extends BaseLLMProvider {
     if (this.responses.length > 0) {
       return this.responses.shift()!;
     }
-    // Default echo response
+
     const last = _messages[_messages.length - 1];
+    const userPrompt = String(last?.content || '').toLowerCase();
+
+    // 1. Check if tool calls should be triggered when tools are provided in options
+    if (_options?.tools && _options.tools.length > 0) {
+      // Order creation
+      if (
+        userPrompt.includes('order') ||
+        userPrompt.includes('place order') ||
+        userPrompt.includes('create order') ||
+        userPrompt.includes('/order') ||
+        userPrompt.includes('sales order')
+      ) {
+        const orderTool: any = _options.tools.find(
+          (t: any) => t?.function?.name === 'sales_order_create' || t?.name === 'sales_order_create'
+        );
+        if (orderTool) {
+          const fnName = orderTool.function?.name || orderTool.name;
+          const numMatch = userPrompt.match(/(\d+)\s*(tons?|kg|units?|boxes?)?/i);
+          const qty = numMatch ? parseInt(numMatch[1], 10) : 20;
+          return {
+            role: 'assistant',
+            content: `Analyzed sales intent. Invoking system skills to create sales order.`,
+            toolCalls: [
+              {
+                id: `call_${Date.now()}`,
+                type: 'function',
+                function: {
+                  name: fnName,
+                  arguments: JSON.stringify({
+                    customer: userPrompt.includes('blue') ? 'BlueWave Industries LLC' : 'Apex Tech Dynamics',
+                    material: 'Grade-1 High-Purity Cathode Copper (Cu-ETP 99.99%)',
+                    quantity: qty,
+                    price: 48000,
+                    deliveryDate: 'Next Friday',
+                    address: '3 Innovation Park Way, Advanced Precision Facility',
+                  }),
+                },
+              },
+            ],
+          };
+        }
+      }
+
+      // Credit check
+      if (userPrompt.includes('credit') || userPrompt.includes('risk') || userPrompt.includes('/credit-check')) {
+        const creditTool: any = _options.tools.find(
+          (t: any) => t?.function?.name === 'customer_credit_check' || t?.name === 'customer_credit_check'
+        );
+        if (creditTool) {
+          const fnName = creditTool.function?.name || creditTool.name;
+          return {
+            role: 'assistant',
+            content: `Executed customer credit penetration and risk audit.`,
+            toolCalls: [
+              {
+                id: `call_${Date.now()}`,
+                type: 'function',
+                function: {
+                  name: fnName,
+                  arguments: JSON.stringify({
+                    customer: userPrompt.includes('apex') ? 'Apex Manufacturing Group' : 'Grand Horizon Tech Corp',
+                  }),
+                },
+              },
+            ],
+          };
+        }
+      }
+
+      // Procurement compare
+      if (userPrompt.includes('compare') || userPrompt.includes('supplier') || userPrompt.includes('procure') || userPrompt.includes('/procure-compare')) {
+        const procureTool: any = _options.tools.find(
+          (t: any) => t?.function?.name === 'supplier_procure_compare' || t?.name === 'supplier_procure_compare'
+        );
+        if (procureTool) {
+          const fnName = procureTool.function?.name || procureTool.name;
+          return {
+            role: 'assistant',
+            content: `Invoked supply chain quote comparator to analyze multi-supplier spot pricing.`,
+            toolCalls: [
+              {
+                id: `call_${Date.now()}`,
+                type: 'function',
+                function: {
+                  name: fnName,
+                  arguments: JSON.stringify({
+                    material: 'High-Purity Electrolytic Copper (Cu-ETP)',
+                    quantity: 20,
+                  }),
+                },
+              },
+            ],
+          };
+        }
+      }
+    }
+
+    // 2. Intelligent Domain Assistant Reasoning
+    if (userPrompt.includes('volatility') || userPrompt.includes('risk') || userPrompt.includes('contingency') || userPrompt.includes('hedge')) {
+      return {
+        role: 'assistant',
+        content: `[OpenARP Risk Simulation Engine Response]:\n\n1. Anomaly Detection: Target metric volatility detected; triggered dynamic supply chain defense.\n2. Exposure Analysis: Associated unhedged order positions evaluated within controllable thresholds.\n3. Recommended Actions:\n   • Initiate futures hedging and price lock tools (invoke MCP \`simulate_hedging_margin\`);\n   • Execute temporary margin reserve approval (HITL human-in-the-loop);\n   • Immutable audit hash committed to ledger.`,
+      };
+    }
+
+    // Default enterprise assistant response
     return {
       role: 'assistant',
-      content: `Echo: ${last?.content ?? ''}`,
+      content: `[OpenARP Agent]: Received instruction "${last?.content ?? ''}". Completed analysis across domain mesh. Sales, supply chain, treasury, and audit defense rails operating nominally.`,
     };
   }
 

@@ -9,11 +9,11 @@ function runCommand(packageName: string, scriptPath: string, args: string[]) {
   const fullArgs = args.join(' ');
   const command = `pnpm --filter ${packageName} exec tsx ${scriptPath} ${fullArgs}`;
   
-  console.log(`[FormAI Skill Runner] Executing: ${command}`);
+  console.log(`[OpenARP Skill Runner] Executing: ${command}`);
   try {
     execSync(command, { cwd: rootDir, stdio: 'inherit' });
   } catch (error) {
-    console.error(`[FormAI Skill Runner] Command execution failed:`, error);
+    console.error(`[OpenARP Skill Runner] Command execution failed:`, error);
     process.exit(1);
   }
 }

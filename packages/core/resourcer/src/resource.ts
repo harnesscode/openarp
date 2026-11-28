@@ -1,4 +1,4 @@
-import { ActionHandler, ActionOptions, ResourceOptions } from '@formai/shared';
+import { ActionHandler, ActionOptions, ResourceOptions } from '@openarp/shared';
 
 export class Resource {
   name: string;

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { LLMManager } from '@formai/ai';
+import type { LLMManager } from '@openarp/ai';
 import { WORKFLOW_SYSTEM_PROMPT, buildWorkflowPrompt } from './prompts';
 
 // ---------------------------------------------------------------------------
@@ -26,7 +26,7 @@ const WorkflowDefinitionSchema = z.object({
 export type GeneratedWorkflow = z.infer<typeof WorkflowDefinitionSchema>;
 
 // ---------------------------------------------------------------------------
-// A2FlowEngine — implements the skeleton from @formai/ai
+// A2FlowEngine — implements the skeleton from @openarp/ai
 // ---------------------------------------------------------------------------
 
 export class A2FlowEngine {

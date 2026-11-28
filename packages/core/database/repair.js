@@ -195,20 +195,20 @@ const generateDefaultPageSchema = (title, collectionName, fields) => {
 };
 
 const semanticMap = {
-  '采购': ['purchase', 'supplier', 'procure'],
-  '销售': ['sale', 'customer', 'customer_id'],
-  '库存': ['inventory', 'product', 'warehouse', 'stock'],
-  '物流': ['shipping', 'logistics', 'delivery', 'transport'],
-  '财务': ['financial', 'account', 'journal', 'billing', 'invoice'],
+  purchase: ['purchase', 'supplier', 'procure'],
+  sales: ['sale', 'customer', 'customer_id'],
+  inventory: ['inventory', 'product', 'warehouse', 'stock'],
+  logistics: ['shipping', 'logistics', 'delivery', 'transport'],
+  finance: ['financial', 'account', 'journal', 'billing', 'invoice'],
 };
 
 async function main() {
   const client = new Client({
-    connectionString: 'postgresql://landaa@localhost:5432/formai'
+    connectionString: 'postgresql://landaa@localhost:5432/openarp'
   });
 
   await client.connect();
-  console.log('Connected to formai DB successfully using native pg.');
+  console.log('Connected to openarp DB successfully using native pg.');
 
   // 1. Fetch collections metadata
   const { rows: collections } = await client.query('SELECT * FROM collections_meta WHERE "appId" = \'erp\';');
@@ -235,7 +235,7 @@ async function main() {
   // Re-match and update each ui_schema
   for (const uiSchema of uiSchemas) {
     const pageTitle = uiSchema.title;
-    if (pageTitle === '仪表盘' || pageTitle === '系统设置') {
+    if (pageTitle === 'Dashboard' || pageTitle === 'Settings') {
       console.log(`Skipping static page: ${pageTitle}`);
       continue;
     }
@@ -266,8 +266,8 @@ async function main() {
       }
 
       // Check character overlap
-      const cleanTitle = titleLower.replace(/管理|列表|查询|页面|app/gi, '');
-      const cleanBColTitle = bColTitleLower.replace(/管理|列表|查询|页面|app/gi, '');
+      const cleanTitle = titleLower.replace(/management|list|query|page|app/gi, '');
+      const cleanBColTitle = bColTitleLower.replace(/management|list|query|page|app/gi, '');
       if (cleanTitle && cleanBColTitle) {
         const overlapCount = [...cleanTitle].filter(char => cleanBColTitle.includes(char)).length;
         if (overlapCount > 0) {

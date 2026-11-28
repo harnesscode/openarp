@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { CollectionOptions, FieldOptions } from '@formai/shared';
+import type { CollectionOptions, FieldOptions } from '@openarp/shared';
 import type { LLMManager } from '../llm/manager';
 import {
   DATA_MODELING_SYSTEM_PROMPT,

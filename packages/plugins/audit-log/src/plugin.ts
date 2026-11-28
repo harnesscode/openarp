@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { auditLogsCollection } from './collections/audit-logs';
 import * as logActions from './actions/logs';
 import { auditMiddleware } from './middleware/audit';

@@ -49,7 +49,7 @@ describe('Pi Harness Bridge & Agent-Native Session State', () => {
       threadId,
       status: 'idle',
       resumeState: initialResumeState,
-      ownerEmail: 'architect@formai.io',
+      ownerEmail: 'architect@openarp.io',
       orgId: 'org_acme',
     });
 
@@ -62,7 +62,7 @@ describe('Pi Harness Bridge & Agent-Native Session State', () => {
     expect(latest).not.toBeNull();
     expect(latest?.id).toBe(saved.id);
     expect(latest?.resumeState).toEqual(initialResumeState);
-    expect(latest?.ownerEmail).toBe('architect@formai.io');
+    expect(latest?.ownerEmail).toBe('architect@openarp.io');
     expect(latest?.orgId).toBe('org_acme');
   });
 

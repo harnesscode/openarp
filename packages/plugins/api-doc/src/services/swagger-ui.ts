@@ -10,7 +10,7 @@ export class SwaggerUi {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Formai API Documentation</title>
+  <title>OpenARP API Documentation</title>
   <link rel="stylesheet" type="text/css" href="${SWAGGER_UI_CDN}swagger-ui.css" />
   <style>
     html { box-sizing: border-box; overflow: -moz-scrollbars-vertical; overflow-y: scroll; }

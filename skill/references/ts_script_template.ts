@@ -1,16 +1,16 @@
 import { Command } from 'commander';
-import { database } from '@formai/database';
-import { CollectionOptions } from '@formai/shared';
+import { database } from '@openarp/database';
+import { CollectionOptions } from '@openarp/shared';
 
-// TypeScript CLI Script Template for FormAI Developer Skills.
-// Adapt this pattern when creating automation helper scripts inside FormAI.
+// TypeScript CLI Script Template for OpenARP Developer Skills.
+// Adapt this pattern when creating automation helper scripts inside OpenARP.
 
 async function main() {
   const program = new Command();
 
   program
-    .name('formai-skill-runner')
-    .description('CLI to run automation tasks in FormAI monorepo')
+    .name('openarp-skill-runner')
+    .description('CLI to run automation tasks in OpenARP monorepo')
     .version('1.0.0');
 
   program
@@ -22,7 +22,7 @@ async function main() {
     .action(async (options) => {
       try {
         console.log(`Generating collection blueprint: ${options.name}...`);
-        // Add collection generation logic here using @formai/database if needed.
+        // Add collection generation logic here using @openarp/database if needed.
         console.log(`Successfully generated collection definition to: ${options.output}`);
         process.exit(0);
       } catch (error) {

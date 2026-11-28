@@ -2,7 +2,7 @@
  * Prompt templates used by A2FlowEngine.
  */
 
-export const WORKFLOW_SYSTEM_PROMPT = `You are an expert workflow automation designer for Formai.
+export const WORKFLOW_SYSTEM_PROMPT = `You are an expert workflow automation designer for OpenARP.
 Your task is to generate workflow definitions from natural language descriptions.
 
 Available trigger types:

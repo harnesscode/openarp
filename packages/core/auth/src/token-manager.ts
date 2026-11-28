@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { TokenPayload } from '@formai/shared';
+import { TokenPayload } from '@openarp/shared';
 
 export interface JWTConfig {
   secret: string;

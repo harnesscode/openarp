@@ -1,7 +1,7 @@
 {
-  "name": "@formai/plugin-acl",
+  "name": "@openarp/plugin-acl",
   "version": "0.1.0",
-  "description": "ACL management plugin for Formai",
+  "description": "ACL management plugin for OpenARP",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -19,9 +19,9 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@formai/shared": "workspace:*",
-    "@formai/plugin": "workspace:*",
-    "@formai/acl": "workspace:*"
+    "@openarp/shared": "workspace:*",
+    "@openarp/plugin": "workspace:*",
+    "@openarp/acl": "workspace:*"
   },
   "devDependencies": {
     "@types/koa": "^2.15.0",

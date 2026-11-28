@@ -1,5 +1,5 @@
-import type { ISchema } from '@formai/shared';
-import { uid } from '@formai/shared';
+import type { ISchema } from '@openarp/shared';
+import { uid } from '@openarp/shared';
 
 export interface ValidationResult {
   valid: boolean;

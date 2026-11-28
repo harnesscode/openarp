@@ -1,4 +1,4 @@
-import { User, AuthConfig } from '@formai/shared';
+import { User, AuthConfig } from '@openarp/shared';
 import { BaseAuth } from './base-auth';
 
 export class AuthManager {

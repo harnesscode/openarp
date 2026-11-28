@@ -1,4 +1,4 @@
-import type { AIMessage, AIMessageChunk, ChatOptions, EmbeddingResult, ToolCall } from '@formai/shared';
+import type { AIMessage, AIMessageChunk, ChatOptions, EmbeddingResult, ToolCall } from '@openarp/shared';
 import { BaseLLMProvider } from '../provider';
 
 export interface AnthropicConfig {

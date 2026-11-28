@@ -1,5 +1,5 @@
 {
-  "name": "@formai/plugin-api-doc",
+  "name": "@openarp/plugin-api-doc",
   "version": "0.1.0",
   "description": "Auto-generated OpenAPI documentation plugin",
   "main": "./dist/index.js",
@@ -19,8 +19,8 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@formai/shared": "workspace:*",
-    "@formai/plugin": "workspace:*"
+    "@openarp/shared": "workspace:*",
+    "@openarp/plugin": "workspace:*"
   },
   "devDependencies": {
     "@types/koa": "^2.15.0",

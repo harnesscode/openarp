@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { z } from 'zod';
 import { LLMManager } from '../llm/manager';
 import { MockLLMProvider } from '../llm/providers/mock';
-import type { AIMessage } from '@formai/shared';
+import type { AIMessage } from '@openarp/shared';
 
 describe('LLMManager', () => {
   let manager: LLMManager;

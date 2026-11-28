@@ -17,7 +17,7 @@
     "outDir": "./dist",
     "rootDir": "./src",
     "paths": {
-      "@formai/shared": ["../shared/src"]
+      "@openarp/shared": ["../shared/src"]
     }
   },
   "include": ["src/**/*"]

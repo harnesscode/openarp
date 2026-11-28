@@ -6,3 +6,4 @@ export * from './resource';
 export * from './plugin';
 export * from './auth';
 export * from './skill';
+export * from './a2ui';

@@ -29,13 +29,13 @@ export interface DatabaseSessionRecord {
 }
 
 /**
- * Enterprise Multi-Tenant Session Manager for FormAI.
+ * Enterprise Multi-Tenant Session Manager for OpenARP.
  * Supports 3 storage driver modes:
- *  1. 'database' (Default for Distributed/SaaS Production) - Serializes state into FormAI Database
+ *  1. 'database' (Default for Distributed/SaaS Production) - Serializes state into OpenARP Database
  *  2. 'file' (Default for Local Dev / Single Node) - Writes isolated JSONL files per tenant directory
  *  3. 'memory' (Default for Transient Tasks) - In-memory execution without persistence
  */
-export class FormAiTenantSessionManager {
+export class OpenArpTenantSessionManager {
   private baseDir: string;
   private context: TenantSessionContext;
   private storageMode: StorageDriverMode;
@@ -48,13 +48,13 @@ export class FormAiTenantSessionManager {
       userId: context.userId || 'system',
     };
 
-    this.storageMode = options.storageMode || (process.env.FORMAI_SESSION_STORAGE === 'database' && options.db ? 'database' : 'file');
+    this.storageMode = options.storageMode || (process.env.OPENARP_SESSION_STORAGE === 'database' && options.db ? 'database' : 'file');
     this.db = options.db;
 
-    // ~/.formai/tenants/{tenantId}/apps/{appId}/sessions
+    // ~/.openarp/tenants/{tenantId}/apps/{appId}/sessions
     this.baseDir = options.storageDir || path.join(
       os.homedir(),
-      '.formai',
+      '.openarp',
       'tenants',
       String(this.context.tenantId),
       'apps',
@@ -133,7 +133,7 @@ export class FormAiTenantSessionManager {
           return SessionManager.open(sessionFile, this.baseDir, cwd);
         }
       } catch (err: any) {
-        console.warn(`[FormAiTenantSessionManager] Could not open file session ${sessionId}: ${err.message}. Creating a new one.`);
+        console.warn(`[OpenArpTenantSessionManager] Could not open file session ${sessionId}: ${err.message}. Creating a new one.`);
       }
     }
 
@@ -141,7 +141,7 @@ export class FormAiTenantSessionManager {
   }
 
   /**
-   * Hydrates in-memory session manager from FormAI Database
+   * Hydrates in-memory session manager from OpenARP Database
    */
   private async hydrateFromDatabase(sessionManager: any, sessionId: string): Promise<boolean> {
     try {
@@ -171,13 +171,13 @@ export class FormAiTenantSessionManager {
         }
       }
     } catch (err: any) {
-      console.warn(`[FormAiTenantSessionManager] Failed to hydrate session ${sessionId} from database: ${err.message}`);
+      console.warn(`[OpenArpTenantSessionManager] Failed to hydrate session ${sessionId} from database: ${err.message}`);
     }
     return false;
   }
 
   /**
-   * Synchronizes session state to FormAI Database
+   * Synchronizes session state to OpenARP Database
    */
   public async syncToDatabase(session: any, metadata: Record<string, any> = {}): Promise<void> {
     if (!this.db || this.storageMode !== 'database') {
@@ -222,7 +222,7 @@ export class FormAiTenantSessionManager {
         });
       }
     } catch (err: any) {
-      console.warn(`[FormAiTenantSessionManager] Notice saving session to database: ${err.message}`);
+      console.warn(`[OpenArpTenantSessionManager] Notice saving session to database: ${err.message}`);
     }
   }
 }

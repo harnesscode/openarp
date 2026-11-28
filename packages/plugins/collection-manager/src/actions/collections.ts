@@ -1,5 +1,5 @@
 import { Context, Next } from 'koa';
-import { CollectionOptions } from '@formai/shared';
+import { CollectionOptions } from '@openarp/shared';
 
 /**
  * List all collections metadata

@@ -82,15 +82,15 @@ export const FilterBlock: React.FC<FilterBlockProps> = ({
 
     // Save filter parameters globally for ExportAction to fetch
     if (collection) {
-      if (!(window as any).formaiCurrentFilters) {
-        (window as any).formaiCurrentFilters = {};
+      if (!(window as any).openarpCurrentFilters) {
+        (window as any).openarpCurrentFilters = {};
       }
-      (window as any).formaiCurrentFilters[collection] = filter;
+      (window as any).openarpCurrentFilters[collection] = filter;
     }
 
     // Dispatch custom event to Table or page listeners
     window.dispatchEvent(
-      new CustomEvent('formai-filter-change', {
+      new CustomEvent('openarp-filter-change', {
         detail: { collection, filter },
       })
     );
@@ -98,11 +98,11 @@ export const FilterBlock: React.FC<FilterBlockProps> = ({
 
   const handleReset = () => {
     form.resetFields();
-    if (collection && (window as any).formaiCurrentFilters) {
-      delete (window as any).formaiCurrentFilters[collection];
+    if (collection && (window as any).openarpCurrentFilters) {
+      delete (window as any).openarpCurrentFilters[collection];
     }
     window.dispatchEvent(
-      new CustomEvent('formai-filter-change', {
+      new CustomEvent('openarp-filter-change', {
         detail: { collection, filter: {} },
       })
     );

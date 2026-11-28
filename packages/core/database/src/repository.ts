@@ -13,7 +13,7 @@ import {
   CreateOptions,
   UpdateOptions,
   DestroyOptions,
-} from '@formai/shared';
+} from '@openarp/shared';
 
 // Map our operator names → Sequelize Op symbols
 const OP_MAP: Record<string, symbol> = {

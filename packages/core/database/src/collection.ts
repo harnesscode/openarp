@@ -6,7 +6,7 @@ import {
   ModelOptions,
   IndexesOptions,
 } from 'sequelize';
-import { CollectionOptions, FieldOptions, RelationType } from '@formai/shared';
+import { CollectionOptions, FieldOptions, RelationType } from '@openarp/shared';
 import { Repository } from './repository';
 
 const RELATION_TYPES: Set<string> = new Set<RelationType>([

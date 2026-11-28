@@ -1,4 +1,4 @@
-import type { CollectionOptions } from '@formai/shared';
+import type { CollectionOptions } from '@openarp/shared';
 
 /**
  * skill_execution_logs — Audit log recording each AI Skill invocation

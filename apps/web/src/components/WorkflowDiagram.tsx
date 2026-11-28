@@ -97,7 +97,7 @@ export function normalizeWorkflowNodes(nodes: any[]): any[] {
   return cloned;
 }
 
-// ─── Custom Trigger Node component for React Flow (FormAI Light Mode Style) ───
+// ─── Custom Trigger Node component for React Flow (OpenARP Light Mode Style) ───
 function TriggerNode({ data }: NodeProps) {
   const isSelected = data.selectedNodeId === 'trigger';
   return (
@@ -168,7 +168,7 @@ function TriggerNode({ data }: NodeProps) {
   );
 }
 
-// ─── Custom Action Node component for React Flow (FormAI Light Mode Style) ───
+// ─── Custom Action Node component for React Flow (OpenARP Light Mode Style) ───
 function ActionNode({ data }: NodeProps) {
   const isSelected = data.selectedNodeId === data.id;
 
@@ -391,7 +391,7 @@ export function WorkflowDiagram({ workflow, appId, onClose, onSaveSuccess }: Wor
   // Helper: call API fetch
   const apiFetch = async (path: string, options: RequestInit = {}): Promise<any> => {
     const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
-    const token = localStorage.getItem('formai_token');
+    const token = localStorage.getItem('openarp_token');
     const res = await fetch(`${API_BASE}${path}`, {
       ...options,
       headers: {

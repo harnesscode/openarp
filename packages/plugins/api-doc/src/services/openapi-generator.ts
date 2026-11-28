@@ -38,7 +38,7 @@ export class OpenApiGenerator {
     const spec: OpenAPISpec = {
       openapi: '3.0.3',
       info: {
-        title: 'Formai API',
+        title: 'OpenARP API',
         version: '1.0.0',
         description: 'Auto-generated API documentation',
       },

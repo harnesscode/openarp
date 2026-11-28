@@ -1,8 +1,8 @@
 {
-  "name": "@formai/sdk",
+  "name": "@openarp/sdk",
   "version": "0.1.0",
   "private": true,
-  "description": "Formai SDK for building plugins and extensions",
+  "description": "OpenARP SDK for building plugins and extensions",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -21,7 +21,7 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@formai/shared": "workspace:*"
+    "@openarp/shared": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.5.0",

@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { Spin, Empty, Alert, theme, Typography } from 'antd';
-import { SchemaRenderer, treeToFlat, A2UIComponent } from '@formai/client';
-import { useDesignMode, PageDesignPanel } from '@formai/client';
+import { SchemaRenderer, treeToFlat, A2UIComponent } from '@openarp/client';
+import { useDesignMode, PageDesignPanel } from '@openarp/client';
 import { PageAIContextProvider } from '../providers/PageAIContextProvider';
 import { PageAIAssistant, PageAIAssistantTrigger } from '../components/PageAIAssistant';
 import { AGUIProvider, useAGUI } from '../providers/AGUIProvider';
@@ -11,7 +11,7 @@ const { Title } = Typography;
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = localStorage.getItem('formai_token');
+  const token = localStorage.getItem('openarp_token');
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
@@ -386,7 +386,7 @@ function SchemaPageContent({ userPermissions = [] }: SchemaPageProps) {
 
       {/* Page container — shift left when design panel is open */}
       <div
-        className="formai-page-container"
+        className="openarp-page-container"
         style={{
           padding: isRootPage ? 0 : undefined,
           minHeight: '100%',

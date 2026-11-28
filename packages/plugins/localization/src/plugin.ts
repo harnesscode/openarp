@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { translationsCollection } from './collections/translations';
 import * as translationActions from './actions/translations';
 
@@ -24,7 +24,7 @@ export default class LocalizationPlugin extends Plugin {
 
     // Seed default English translations
     const defaultTranslations = [
-      { locale: 'en-US', namespace: 'common', key: 'appName', value: 'Formai' },
+      { locale: 'en-US', namespace: 'common', key: 'appName', value: 'OpenARP' },
       { locale: 'en-US', namespace: 'common', key: 'welcome', value: 'Welcome' },
       { locale: 'en-US', namespace: 'common', key: 'login', value: 'Login' },
       { locale: 'en-US', namespace: 'common', key: 'logout', value: 'Logout' },

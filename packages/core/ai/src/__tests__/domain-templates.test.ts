@@ -24,14 +24,14 @@ describe('Domain Template Registry & Matcher', () => {
   });
 
   it('matches CRM template from natural language query', () => {
-    const matched = matchDomainTemplate('我们需要一个销售团队使用的客户关系管理系统，追踪销售商机和合同');
+    const matched = matchDomainTemplate('We need a customer relationship management CRM system for our sales team to track sales leads and deals');
     expect(matched).not.toBeNull();
     expect(matched?.id).toBe('crm');
     expect(matched?.collections.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('matches Project Management template from English/Chinese queries', () => {
-    const matched = matchDomainTemplate('敏捷研发协作项目管理平台，管理任务工单和里程碑');
+  it('matches Project Management template from English queries', () => {
+    const matched = matchDomainTemplate('Agile software development and collaborative project management platform to track tasks and sprint milestones');
     expect(matched).not.toBeNull();
     expect(matched?.id).toBe('project_management');
 
@@ -40,17 +40,17 @@ describe('Domain Template Registry & Matcher', () => {
   });
 
   it('matches Inventory WMS template from keywords', () => {
-    const matched = matchDomainTemplate('建立一个仓库库存管理系统，管理物料SKU以及出入库流水单据');
+    const matched = matchDomainTemplate('Build a warehouse inventory management system to track material stock and inbound outbound SKU transactions');
     expect(matched?.id).toBe('inventory_wms');
   });
 
   it('matches Finance template', () => {
-    const matched = matchDomainTemplate('企业日常财务发票与员工差旅报销记账审批');
+    const matched = matchDomainTemplate('Enterprise financial invoicing, employee expense reimbursement and accounting approval');
     expect(matched?.id).toBe('finance_invoicing');
   });
 
   it('matches HR template', () => {
-    const matched = matchDomainTemplate('公司员工花名册与部门考勤请假审批系统');
+    const matched = matchDomainTemplate('Company employee roster and human resources attendance leave approval system');
     expect(matched?.id).toBe('hr_attendance');
   });
 
@@ -62,14 +62,14 @@ describe('Domain Template Registry & Matcher', () => {
 
 describe('Page Archetypes Generator', () => {
   const mockFields = [
-    { name: 'name', type: 'string', title: '名称' },
-    { name: 'amount', type: 'decimal', title: '金额' },
-    { name: 'status', type: 'string', title: '状态', enumOptions: [{ label: '进行中', value: 'in_progress' }] },
-    { name: 'createdAt', type: 'datetime', title: '创建时间' },
+    { name: 'name', type: 'string', title: 'Name' },
+    { name: 'amount', type: 'decimal', title: 'Amount' },
+    { name: 'status', type: 'string', title: 'Status', enumOptions: [{ label: 'In Progress', value: 'in_progress' }] },
+    { name: 'createdAt', type: 'datetime', title: 'Created At' },
   ];
 
   it('generates enhanced List Page schema with filter panel and table actions', () => {
-    const schema: any = generateListPageSchema('订单管理', {
+    const schema: any = generateListPageSchema('Order Management', {
       collectionName: 'app_test_orders',
       fields: mockFields,
     });
@@ -82,10 +82,10 @@ describe('Page Archetypes Generator', () => {
   });
 
   it('generates Detail Page schema with description grid', () => {
-    const schema: any = generateDetailPageSchema('客户档案', {
+    const schema: any = generateDetailPageSchema('Customer Profile', {
       collectionName: 'app_test_customers',
       fields: mockFields,
-      relatedCollections: [{ name: 'app_test_contacts', title: '联系人' }],
+      relatedCollections: [{ name: 'app_test_contacts', title: 'Contacts' }],
     });
 
     expect(schema['x-component']).toBe('Page');
@@ -94,7 +94,7 @@ describe('Page Archetypes Generator', () => {
   });
 
   it('generates Dashboard Page schema with dynamic KPIs and charts based on fields', () => {
-    const schema: any = generateDashboardPageSchema('销售驾驶舱', {
+    const schema: any = generateDashboardPageSchema('Sales Cockpit Dashboard', {
       collectionName: 'app_test_deals',
       fields: mockFields,
     });
@@ -109,7 +109,7 @@ describe('Page Archetypes Generator', () => {
   });
 
   it('generates Kanban Page schema', () => {
-    const schema: any = generateKanbanPageSchema('敏捷任务看板', {
+    const schema: any = generateKanbanPageSchema('Agile Task Kanban', {
       collectionName: 'app_test_tasks',
       fields: mockFields,
     });
@@ -121,7 +121,7 @@ describe('Page Archetypes Generator', () => {
   });
 
   it('generates Calendar Page schema', () => {
-    const schema: any = generateCalendarPageSchema('日程排班', {
+    const schema: any = generateCalendarPageSchema('Schedule Calendar', {
       collectionName: 'app_test_schedules',
       fields: mockFields,
     });
@@ -132,13 +132,13 @@ describe('Page Archetypes Generator', () => {
   });
 
   it('dispatches appropriate archetypes via generatePageSchemaForArchetype', () => {
-    const dash = generatePageSchemaForArchetype('项目总览驾驶舱', { fields: mockFields });
+    const dash = generatePageSchemaForArchetype('Project Overview Dashboard', { fields: mockFields });
     expect(dash.properties.gridTop).toBeDefined();
 
-    const kanban = generatePageSchemaForArchetype('销售商机看板', { fields: mockFields });
+    const kanban = generatePageSchemaForArchetype('Sales Deal Kanban Board', { fields: mockFields });
     expect(kanban.properties.grid.properties.col1.properties.kanbanCard).toBeDefined();
 
-    const list = generatePageSchemaForArchetype('用户管理列表', { fields: mockFields });
+    const list = generatePageSchemaForArchetype('User Management Directory', { fields: mockFields });
     expect(list.properties.filterPanel).toBeDefined();
   });
 });

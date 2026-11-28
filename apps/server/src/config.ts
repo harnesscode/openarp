@@ -2,11 +2,14 @@ export function getConfig() {
   return {
     database: {
       dialect: 'postgres' as const,
+      usePglite: process.env.USE_PGLITE !== undefined ? process.env.USE_PGLITE === 'true' : undefined,
+      pgliteDataDir: process.env.PGLITE_DATA_DIR,
+      pglitePort: process.env.PGLITE_PORT ? parseInt(process.env.PGLITE_PORT) : undefined,
       host: process.env.DB_HOST || 'localhost',
       port: parseInt(process.env.DB_PORT || '5432'),
-      username: process.env.DB_USER || 'formai',
-      password: process.env.DB_PASSWORD || 'formai',
-      database: process.env.DB_NAME || 'formai',
+      username: process.env.DB_USER || 'openarp',
+      password: process.env.DB_PASSWORD || 'openarp',
+      database: process.env.DB_NAME || 'openarp',
       logging: process.env.DB_LOGGING === 'true',
     },
     server: {
@@ -15,7 +18,7 @@ export function getConfig() {
     },
     auth: {
       jwt: {
-        secret: process.env.JWT_SECRET || 'formai-dev-secret-change-in-production',
+        secret: process.env.JWT_SECRET || 'openarp-dev-secret-change-in-production',
         expiresIn: process.env.JWT_EXPIRES_IN || '7d',
         refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '30d',
       },
@@ -39,6 +42,7 @@ export function getConfig() {
     redis: {
       url: process.env.REDIS_URL || 'redis://localhost:6379',
     },
+    edition: (process.env.OPENARP_EDITION?.toLowerCase() as 'ce' | 'ee' | 'saas') || 'ce',
   };
 }
 

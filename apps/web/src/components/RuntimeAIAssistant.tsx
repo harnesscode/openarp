@@ -14,13 +14,13 @@ import {
   ApiOutlined,
   CopyOutlined,
 } from '@ant-design/icons';
-import { FormaiRobotIcon } from './FormaiRobotIcon';
+import { OpenarpRobotIcon } from './OpenarpRobotIcon';
 
 const { Text, Paragraph } = Typography;
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = localStorage.getItem('formai_token');
+  const token = localStorage.getItem('openarp_token');
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
@@ -196,7 +196,7 @@ function MessageBubble({ msg, onApprove, onReject, confirmLoading }: {
     >
       <Avatar
         size="small"
-        icon={isUser ? <UserOutlined /> : <FormaiRobotIcon />}
+        icon={isUser ? <UserOutlined /> : <OpenarpRobotIcon />}
         style={{
           background: isUser ? token.colorPrimary : token.colorSuccess,
           flexShrink: 0,
@@ -399,7 +399,7 @@ export function RuntimeAIAssistant({
     <Drawer
       title={
         <Space>
-          <FormaiRobotIcon style={{ color: token.colorPrimary }} />
+          <OpenarpRobotIcon style={{ color: token.colorPrimary }} />
           <span>AI Data Assistant</span>
           {collectionName && (
             <Tag color="processing" style={{ fontSize: 11 }}>
@@ -464,7 +464,7 @@ export function RuntimeAIAssistant({
           <div style={{ display: 'flex', gap: 8, padding: '4px 0', alignItems: 'center' }}>
             <Avatar
               size="small"
-              icon={<FormaiRobotIcon />}
+              icon={<OpenarpRobotIcon />}
               style={{ background: token.colorSuccess }}
             />
             <Space size={4}>
@@ -552,7 +552,7 @@ export function RuntimeAIAssistantTrigger({
           type={isOpen ? 'primary' : 'default'}
           shape="circle"
           size="large"
-          icon={<FormaiRobotIcon />}
+          icon={<OpenarpRobotIcon />}
           onClick={onClick}
           style={{
             position: 'fixed',

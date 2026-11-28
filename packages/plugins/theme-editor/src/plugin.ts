@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { themesCollection } from './collections/themes';
 import * as themeActions from './actions/themes';
 import { THEME_PRESETS } from './types';

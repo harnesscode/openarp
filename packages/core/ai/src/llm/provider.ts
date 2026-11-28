@@ -1,4 +1,4 @@
-import type { AIMessage, AIMessageChunk, ChatOptions, EmbeddingResult } from '@formai/shared';
+import type { AIMessage, AIMessageChunk, ChatOptions, EmbeddingResult } from '@openarp/shared';
 
 export interface LLMProvider {
   name: string;

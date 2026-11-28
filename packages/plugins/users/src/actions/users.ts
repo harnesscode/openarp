@@ -1,5 +1,5 @@
 import { Context, Next } from 'koa';
-import { hashPassword } from '@formai/auth';
+import { hashPassword } from '@openarp/auth';
 
 /**
  * Register a new user. Hashes the password before storing.

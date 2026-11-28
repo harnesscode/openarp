@@ -20,8 +20,8 @@ import {
   SunOutlined,
   MoonOutlined,
 } from '@ant-design/icons';
-import { useDesignMode, useTheme } from '@formai/client';
-import { FormaiRobotIcon } from '../components/FormaiRobotIcon';
+import { useDesignMode, useTheme } from '@openarp/client';
+import { OpenarpRobotIcon } from '../components/OpenarpRobotIcon';
 
 
 const { Header, Sider, Content } = Layout;
@@ -30,7 +30,7 @@ const { Title, Text } = Typography;
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = localStorage.getItem('formai_token');
+  const token = localStorage.getItem('openarp_token');
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
@@ -188,7 +188,7 @@ function GlobalAIChatPanel({ onClose, appId, activeMenu }: GlobalAIChatPanelProp
         }}
       >
         <Space>
-          <FormaiRobotIcon style={{ color: token.colorPrimary }} />
+          <OpenarpRobotIcon style={{ color: token.colorPrimary }} />
           <Text strong>AI Assistant</Text>
         </Space>
         <Button type="text" size="small" icon={<CloseOutlined />} onClick={onClose} />
@@ -209,7 +209,7 @@ function GlobalAIChatPanel({ onClose, appId, activeMenu }: GlobalAIChatPanelProp
           >
             <Avatar
               size="small"
-              icon={msg.role === 'user' ? <UserOutlined /> : <FormaiRobotIcon />}
+              icon={msg.role === 'user' ? <UserOutlined /> : <OpenarpRobotIcon />}
               style={{ background: msg.role === 'user' ? token.colorPrimary : token.colorSuccess, flexShrink: 0 }}
             />
             <div
@@ -230,7 +230,7 @@ function GlobalAIChatPanel({ onClose, appId, activeMenu }: GlobalAIChatPanelProp
         ))}
         {loading && (
           <div style={{ display: 'flex', gap: 8, padding: '4px 0' }}>
-            <Avatar size="small" icon={<FormaiRobotIcon />} style={{ background: token.colorSuccess }} />
+            <Avatar size="small" icon={<OpenarpRobotIcon />} style={{ background: token.colorSuccess }} />
             <Spin size="small" />
           </div>
         )}
@@ -348,7 +348,7 @@ export function AppLayout({ currentUser, onSignOut, children }: AppLayoutProps) 
   }, [menus, appId, selectedKey]);
 
   const userMenuItems = useMemo(() => {
-    const currentRole = localStorage.getItem('formai_current_role');
+    const currentRole = localStorage.getItem('openarp_current_role');
     const isAdmin = currentRole === 'root' || currentRole === 'admin' || currentRole === 'developer';
     
     const items = [];
@@ -416,7 +416,7 @@ export function AppLayout({ currentUser, onSignOut, children }: AppLayoutProps) 
 
         <Space size={isMobile ? 'small' : 'middle'}>
           {(() => {
-            const currentRole = localStorage.getItem('formai_current_role');
+            const currentRole = localStorage.getItem('openarp_current_role');
             const isAdmin = currentRole === 'root' || currentRole === 'admin' || currentRole === 'developer';
             return isAdmin && (
               <Button
@@ -434,7 +434,7 @@ export function AppLayout({ currentUser, onSignOut, children }: AppLayoutProps) 
             <Button
               size="small"
               type={aiPanelOpen ? 'primary' : 'default'}
-              icon={<FormaiRobotIcon />}
+              icon={<OpenarpRobotIcon />}
               onClick={() => setAiPanelOpen((v) => !v)}
             >
               {!isMobile && 'AI Assistant'}

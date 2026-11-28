@@ -1,6 +1,6 @@
-# FormAI ACL & Security Guidelines for Skills
+# OpenARP ACL & Security Guidelines for Skills
 
-FormAI operates on a Security-First model. By default, write actions (Create, Update, Delete) are disabled for runtime skills unless explicit role-based access control (ACL) permissions are granted.
+OpenARP operates on a Security-First model. By default, write actions (Create, Update, Delete) are disabled for runtime skills unless explicit role-based access control (ACL) permissions are granted.
 
 ## Roles Mapping
 

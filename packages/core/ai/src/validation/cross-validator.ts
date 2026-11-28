@@ -152,7 +152,7 @@ export function autoRepairBlueprint(blueprint: {
             name: f.target,
             title: `${f.target} (Auto-provisioned)`,
             fields: [
-              { name: 'name', type: 'string', title: '名称', allowNull: false },
+              { name: 'name', type: 'string', title: 'Name', allowNull: false },
             ],
           });
           colNames.add(targetCol);

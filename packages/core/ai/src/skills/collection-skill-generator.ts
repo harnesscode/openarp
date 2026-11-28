@@ -1,4 +1,4 @@
-import type { CollectionOptions, FieldOptions, ResourceSkill, SkillInputSchema } from '@formai/shared';
+import type { CollectionOptions, FieldOptions, ResourceSkill, SkillInputSchema } from '@openarp/shared';
 import type { ResourceSkillRegistry, SkillExecutor } from './resource-skill-registry';
 
 /**

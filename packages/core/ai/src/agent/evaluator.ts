@@ -1,6 +1,6 @@
 import { LLMManager } from '../llm/manager';
 import { validateSchema, fixSchema } from '../a2ui/schema-validator';
-import type { ISchema } from '@formai/shared';
+import type { ISchema } from '@openarp/shared';
 
 export class CritiqueEvaluator {
   constructor(private llm: LLMManager) {}

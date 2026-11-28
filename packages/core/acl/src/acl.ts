@@ -1,4 +1,4 @@
-import type { RoleStrategy, Filter } from '@formai/shared';
+import type { RoleStrategy, Filter } from '@openarp/shared';
 import { ACLRole } from './acl-role';
 
 export interface RoleOptions {

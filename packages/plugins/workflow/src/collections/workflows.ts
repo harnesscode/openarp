@@ -1,4 +1,4 @@
-import { CollectionOptions } from '@formai/shared';
+import { CollectionOptions } from '@openarp/shared';
 
 export const workflowsCollection: CollectionOptions = {
   name: 'workflows',

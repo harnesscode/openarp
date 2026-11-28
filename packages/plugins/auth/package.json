@@ -1,7 +1,7 @@
 {
-  "name": "@formai/plugin-auth",
+  "name": "@openarp/plugin-auth",
   "version": "0.1.0",
-  "description": "Authentication plugin for Formai (JWT sign-in/sign-out/refresh)",
+  "description": "Authentication plugin for OpenARP (JWT sign-in/sign-out/refresh)",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -18,9 +18,9 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@formai/shared": "workspace:*",
-    "@formai/plugin": "workspace:*",
-    "@formai/auth": "workspace:*"
+    "@openarp/shared": "workspace:*",
+    "@openarp/plugin": "workspace:*",
+    "@openarp/auth": "workspace:*"
   },
   "devDependencies": {
     "koa": "^2.15.0",

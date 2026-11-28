@@ -1,5 +1,5 @@
 const net = require('net');
-const port = process.env.FORMAI_MCP_PORT ? parseInt(process.env.FORMAI_MCP_PORT, 10) : 3006;
+const port = process.env.OPENARP_MCP_PORT ? parseInt(process.env.OPENARP_MCP_PORT, 10) : 3006;
 const socket = net.connect(port, '127.0.0.1', () => {
   process.stdin.pipe(socket);
   socket.pipe(process.stdout);

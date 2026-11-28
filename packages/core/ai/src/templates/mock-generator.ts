@@ -6,22 +6,28 @@ export interface SeedResult {
   error?: string;
 }
 
-const SAMPLE_NAMES = ['李明', '王悦', '张强', '刘洋', '陈静', '赵云', '孙权', '周瑜', '诸葛亮', '关羽'];
+const SAMPLE_NAMES = ['Alex Miller', 'Sarah Connor', 'David Chen', 'Emily Watson', 'Michael Ross', 'Jessica Taylor', 'James Wilson', 'Olivia Martin', 'Daniel Anderson', 'Sophia Thomas'];
 const SAMPLE_COMPANIES = [
-  '未来智联科技有限公司',
-  '华东先进智能制造集团',
-  '汇通全球供应链管理有限公司',
-  '新天地数字零售商业连锁',
-  '蓝海云原生信息技术中心',
-  '深蓝数据创新实验室',
+  'NextGen Tech Corp',
+  'Apex Advanced Manufacturing Group',
+  'EverTrust Financial Services LLC',
+  'Nova Digital Retail Chains',
+  'BlueWave Cloud Systems',
+  'DeepBlue Data Innovation Labs',
 ];
-const SAMPLE_CITIES = ['北京市朝阳区酒仙桥路', '上海市浦东新区张江高科', '深圳市南山区科技园', '杭州市滨江区网商路', '广州市天河区珠江新城'];
+const SAMPLE_CITIES = [
+  '742 Evergreen Terrace, Springfield',
+  '100 Innovation Way, Suite 400',
+  '500 Technology Parkway, Silicon Valley',
+  '221B Baker Street, Marylebone',
+  '1600 Amphitheatre Parkway, Mountain View',
+];
 const SAMPLE_TITLES = [
-  '关于推进核心业务敏捷迭代的提案',
-  '季度数字化交付验收与技术复盘',
-  '企业级安全合规治理实施方案',
-  '全渠道客户服务体验升级项目',
-  '高可用分布式集群优化与性能排查',
+  'Proposal to Accelerate Core Architecture Iteration',
+  'Quarterly Delivery Acceptance and Technical Review',
+  'Enterprise Security Governance and Compliance Protocol',
+  'Omnichannel Customer Experience Upgrade Initiative',
+  'High-Availability Distributed Cluster Performance Tuning',
 ];
 
 /**
@@ -120,11 +126,11 @@ export async function seedAppMockData(
         if (nameLower.includes('phone') || nameLower.includes('mobile')) {
           record[f.name] = `1380013${Math.floor(1000 + Math.random() * 9000)}`;
         } else if (nameLower.includes('email')) {
-          record[f.name] = `contact_${Math.random().toString(36).slice(2, 6)}@formai-corp.com`;
+          record[f.name] = `contact_${Math.random().toString(36).slice(2, 6)}@openarp-corp.com`;
         } else if (nameLower.includes('address') || nameLower.includes('location')) {
-          record[f.name] = `${SAMPLE_CITIES[i % SAMPLE_CITIES.length]} ${Math.floor(10 + Math.random() * 90)} 号`;
+          record[f.name] = `${SAMPLE_CITIES[i % SAMPLE_CITIES.length]} #${Math.floor(10 + Math.random() * 90)}`;
         } else if (nameLower.includes('company') || (nameLower.includes('name') && rawColName.includes('customer'))) {
-          record[f.name] = `${SAMPLE_COMPANIES[(i + seedRecords.length) % SAMPLE_COMPANIES.length]} (${i + 1}部)`;
+          record[f.name] = `${SAMPLE_COMPANIES[(i + seedRecords.length) % SAMPLE_COMPANIES.length]} (Div. ${i + 1})`;
         } else if (nameLower.includes('name') && (rawColName.includes('contact') || rawColName.includes('user') || rawColName.includes('employee'))) {
           record[f.name] = `${SAMPLE_NAMES[(i + seedRecords.length) % SAMPLE_NAMES.length]}`;
         } else if (nameLower.includes('owner') || nameLower.includes('manager') || nameLower.includes('assignee')) {
@@ -150,7 +156,7 @@ export async function seedAppMockData(
           d.setDate(d.getDate() - Math.floor(Math.random() * 30));
           record[f.name] = d.toISOString();
         } else if (f.type === 'text') {
-          record[f.name] = `自动生成的业务实体档案说明信息，包含该记录的关键属性与执行记录。生成批次：#${i + 1}。`;
+          record[f.name] = `System generated entity record description outlining key attributes, compliance verification, and execution history. Batch: #${i + 1}.`;
         } else {
           record[f.name] = `${f.title || f.name} ${i + 1}`;
         }

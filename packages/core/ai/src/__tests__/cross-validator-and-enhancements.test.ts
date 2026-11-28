@@ -13,20 +13,20 @@ describe('Cross-Validation & Auto-Healing (ARP Stage 2)', () => {
     collections: [
       {
         name: 'orders',
-        title: '订单表',
+        title: 'Orders',
         fields: [
-          { name: 'title', type: 'string', title: '订单标题' },
-          { name: 'customer_id', type: 'belongsTo', title: '客户', target: 'non_existent_customers' }, // Invalid FK target!
+          { name: 'title', type: 'string', title: 'Order Title' },
+          { name: 'customer_id', type: 'belongsTo', title: 'Customer', target: 'non_existent_customers' }, // Invalid FK target!
         ],
       },
     ],
     menus: [
-      { title: '订单管理', type: 'page', collection: 'orders' },
-      { title: '未知单据', type: 'page', collection: 'missing_ghost_col' }, // Missing collection!
+      { title: 'Order Management', type: 'page', collection: 'orders' },
+      { title: 'Unknown Document', type: 'page', collection: 'missing_ghost_col' }, // Missing collection!
     ],
     workflows: [
       {
-        title: '幽灵表自动流',
+        title: 'Ghost Collection Automation Flow',
         trigger: { type: 'record_created', collection: 'ghost_col' }, // Workflow target mismatch!
       },
     ],
@@ -61,12 +61,12 @@ describe('Cross-Validation & Auto-Healing (ARP Stage 2)', () => {
 
 describe('Report and Approval Page Archetypes', () => {
   const mockFields = [
-    { name: 'order_no', type: 'string', title: '订单号' },
-    { name: 'total_amount', type: 'decimal', title: '订单总额' },
+    { name: 'order_no', type: 'string', title: 'Order No.' },
+    { name: 'total_amount', type: 'decimal', title: 'Total Amount' },
   ];
 
   it('generates Report Page schema with summary KPI grid and export action', () => {
-    const schema: any = generateReportPageSchema('销售业绩统计分析', {
+    const schema: any = generateReportPageSchema('Sales Performance Analytics Report', {
       collectionName: 'app_test_orders',
       fields: mockFields,
     });
@@ -80,7 +80,7 @@ describe('Report and Approval Page Archetypes', () => {
   });
 
   it('generates Approval Page schema with StepsBlock and ApprovalTable', () => {
-    const schema: any = generateApprovalPageSchema('费用报销审批待办', {
+    const schema: any = generateApprovalPageSchema('Expense Reimbursement Approval', {
       collectionName: 'app_test_expenses',
       fields: mockFields,
     });
@@ -94,10 +94,10 @@ describe('Report and Approval Page Archetypes', () => {
   });
 
   it('dispatches report and approval titles correctly via generatePageSchemaForArchetype', () => {
-    const rep = generatePageSchemaForArchetype('月度财务透视报表', { fields: mockFields });
+    const rep = generatePageSchemaForArchetype('Monthly Financial Pivot Report', { fields: mockFields });
     expect(rep.properties.gridSummary).toBeDefined();
 
-    const appv = generatePageSchemaForArchetype('合同用印审批待办', { fields: mockFields });
+    const appv = generatePageSchemaForArchetype('Contract Seal Approval Workflow', { fields: mockFields });
     expect(appv.properties.grid.properties.stepsCol).toBeDefined();
   });
 });
@@ -114,7 +114,7 @@ describe('Proactive Agent Scheduler & Event Hooks', () => {
     const manager = new ProactiveAgentManager(mockDb);
     manager.registerAgent({
       id: 'agent_event_guard',
-      name: '仓储物料即时监听智能体',
+      name: 'Warehouse Material Real-Time Sentinel Agent',
       appId: 'app_wms',
       enabled: true,
       triggerEvents: [{ collection: 'app_wms_stocks', action: 'update' }],
@@ -122,7 +122,7 @@ describe('Proactive Agent Scheduler & Event Hooks', () => {
         collections: ['app_wms_stocks'],
         metrics: [
           {
-            name: '库存下限',
+            name: 'Minimum Stock Threshold',
             collection: 'app_wms_stocks',
             field: 'stock',
             aggregation: 'min',

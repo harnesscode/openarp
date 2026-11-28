@@ -1,5 +1,5 @@
-import { Plugin } from '@formai/plugin';
-import { ACL, aclMiddleware } from '@formai/acl';
+import { Plugin } from '@openarp/plugin';
+import { ACL, aclMiddleware } from '@openarp/acl';
 import { rolesCollection, roleUsersCollection, roleResourcesCollection } from './collections/roles';
 import * as roleActions from './actions/roles';
 import * as roleResourceActions from './actions/role-resources';

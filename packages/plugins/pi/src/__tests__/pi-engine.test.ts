@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createTenantScopedTools } from '../tool-bridge';
 import { assertPathInTenantWorkspace, PiAgentService } from '../pi-service';
-import { FormAiTenantSessionManager } from '../session-manager';
-import type { SkillContext } from '@formai/shared';
+import { OpenArpTenantSessionManager } from '../session-manager';
+import type { SkillContext } from '@openarp/shared';
 
 describe('Pi Plugin & Multi-Tenancy Engine', () => {
   describe('Tool Bridge & Tenant Context Propagation', () => {
@@ -72,16 +72,16 @@ describe('Pi Plugin & Multi-Tenancy Engine', () => {
 
   describe('Workspace Jail & Path Traversal Prevention', () => {
     it('should allow paths strictly inside tenant workspace', () => {
-      const workspaceDir = '/tmp/formai/tenants/t1/apps/app1/workspace';
-      const safePath = '/tmp/formai/tenants/t1/apps/app1/workspace/src/index.ts';
+      const workspaceDir = '/tmp/openarp/tenants/t1/apps/app1/workspace';
+      const safePath = '/tmp/openarp/tenants/t1/apps/app1/workspace/src/index.ts';
 
       const resolved = assertPathInTenantWorkspace(safePath, workspaceDir);
       expect(resolved).toBe(safePath);
     });
 
     it('should throw security violation on directory traversal attempt', () => {
-      const workspaceDir = '/tmp/formai/tenants/t1/apps/app1/workspace';
-      const escapePath = '/tmp/formai/tenants/t1/apps/app1/workspace/../../../../etc/passwd';
+      const workspaceDir = '/tmp/openarp/tenants/t1/apps/app1/workspace';
+      const escapePath = '/tmp/openarp/tenants/t1/apps/app1/workspace/../../../../etc/passwd';
 
       expect(() => {
         assertPathInTenantWorkspace(escapePath, workspaceDir);
@@ -89,9 +89,9 @@ describe('Pi Plugin & Multi-Tenancy Engine', () => {
     });
   });
 
-  describe('FormAiTenantSessionManager', () => {
+  describe('OpenArpTenantSessionManager', () => {
     it('should configure isolated session directory per tenant and app for file mode', () => {
-      const manager = new FormAiTenantSessionManager({
+      const manager = new OpenArpTenantSessionManager({
         tenantId: 'tenant-alpha',
         appId: 'crm-app',
         userId: 'dev-1',
@@ -119,7 +119,7 @@ describe('Pi Plugin & Multi-Tenancy Engine', () => {
         getRepository: vi.fn().mockReturnValue(mockRepo),
       };
 
-      const manager = new FormAiTenantSessionManager({
+      const manager = new OpenArpTenantSessionManager({
         tenantId: 'tenant-enterprise',
         appId: 'app-999',
         userId: 'user-777',

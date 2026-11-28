@@ -3,7 +3,7 @@
  * These are referenced by the engine's system prompt to guide the LLM
  * toward generating well-structured Formily ISchema output.
  */
-import type { ISchema } from '@formai/shared';
+import type { ISchema } from '@openarp/shared';
 
 /** Example: CRUD table page with action bar */
 export const CRUD_TABLE_EXAMPLE: ISchema = {

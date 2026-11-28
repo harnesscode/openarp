@@ -1,8 +1,8 @@
 {
-  "name": "@formai/client",
+  "name": "@openarp/client",
   "version": "0.1.0",
   "private": true,
-  "description": "Formai frontend client SDK - core UI component library",
+  "description": "OpenARP frontend client SDK - core UI component library",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -21,8 +21,8 @@
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {
-    "@formai/shared": "workspace:*",
-    "@formai/schema-engine": "workspace:*",
+    "@openarp/shared": "workspace:*",
+    "@openarp/schema-engine": "workspace:*",
     "antd": "^5.20.0",
     "@ant-design/icons": "^5.4.0",
     "dayjs": "^1.11.0"

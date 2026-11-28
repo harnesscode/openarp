@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ISchema } from '@formai/shared';
+import { ISchema } from '@openarp/shared';
 import { ComponentRegistry } from '../registry';
 import { ComponentRegistryContext, useComponentRegistry } from '../hooks/useComponentRegistry';
 import { DesignableContext, DesignableContextValue } from '../hooks/useDesignable';

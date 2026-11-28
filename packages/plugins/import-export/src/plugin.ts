@@ -1,4 +1,4 @@
-import { Plugin } from '@formai/plugin';
+import { Plugin } from '@openarp/plugin';
 import { importJobsCollection } from './collections/import-jobs';
 import { importAction, getJob, listJobs } from './actions/import';
 import { exportAction } from './actions/export';

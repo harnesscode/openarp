@@ -19,7 +19,7 @@ export function resolveSharedCodexHomeDir(env: NodeJS.ProcessEnv = process.env):
 }
 
 export function resolveManagedCodexHomeDir(appId: string, threadName: string): string {
-  return path.join(os.homedir(), ".formai", "apps", appId, "codex-home", threadName);
+  return path.join(os.homedir(), ".openarp", "apps", appId, "codex-home", threadName);
 }
 
 async function ensureParentDir(target: string): Promise<void> {
@@ -135,10 +135,10 @@ export async function prepareManagedCodexHome(
     if (await pathExists(targetConfigToml)) {
       content = await fs.readFile(targetConfigToml, "utf8");
     }
-    // Remove existing formai-copilot-engine block to avoid duplication
-    content = content.replace(/\[mcp_servers\.formai-copilot-engine\][\s\S]*?(?=\n\[|$)/g, "").trim();
+    // Remove existing openarp-copilot-engine block to avoid duplication
+    content = content.replace(/\[mcp_servers\.openarp-copilot-engine\][\s\S]*?(?=\n\[|$)/g, "").trim();
     // Append mcp_servers table block
-    content += `\n\n[mcp_servers.formai-copilot-engine]\ncommand = "node"\nargs = [${JSON.stringify(mcpScriptPath)}]\nenv = { FORMAI_MCP_PORT = "${mcpBridgePort}" }\n`;
+    content += `\n\n[mcp_servers.openarp-copilot-engine]\ncommand = "node"\nargs = [${JSON.stringify(mcpScriptPath)}]\nenv = { OPENARP_MCP_PORT = "${mcpBridgePort}" }\n`;
     await fs.writeFile(targetConfigToml, content, "utf8");
   }
 

@@ -5,3 +5,8 @@ export * from './pi-service';
 export * from './tool-bridge';
 export * from './session-manager';
 export * from './loader';
+export * from './crm-slice';
+export * from './deterministic-rail';
+export * from './crm-tools';
+export * from './perception-engine';
+export * from './a2ui-stream';

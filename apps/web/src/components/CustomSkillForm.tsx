@@ -18,7 +18,7 @@ const { TextArea } = Input;
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
 async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = localStorage.getItem('formai_token');
+  const token = localStorage.getItem('openarp_token');
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
@@ -392,7 +392,7 @@ export function CustomSkillForm({
             >
               <TextArea
                 rows={2}
-                placeholder={'{"Authorization": "Bearer token", "X-Source": "formai"}'}
+                placeholder={'{"Authorization": "Bearer token", "X-Source": "openarp"}'}
                 style={{ fontFamily: 'monospace', fontSize: 12 }}
               />
             </Form.Item>
