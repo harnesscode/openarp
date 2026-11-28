@@ -1,1007 +1,1099 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Card, Tag, Button, Typography, Space, Input, Row, Col,
-  Form, Select, Badge, Tooltip, message, Popconfirm, Empty,
-  Statistic, Tabs, Modal,
+  Card,
+  Tag,
+  Button,
+  Typography,
+  Space,
+  Input,
+  Row,
+  Col,
+  Alert,
+  Empty,
+  Spin,
+  Segmented,
+  Badge,
+  message,
 } from 'antd';
 import {
-  ThunderboltOutlined, PlusOutlined, DeleteOutlined, EditOutlined,
-  SearchOutlined, RobotOutlined, CheckCircleOutlined, CodeOutlined,
-  PlayCircleOutlined, BulbOutlined, ArrowRightOutlined,
-  ExperimentOutlined, SafetyCertificateOutlined, ReloadOutlined,
-  CompassOutlined, SendOutlined,
+  ApiOutlined,
+  PlayCircleOutlined,
+  ReloadOutlined,
+  SafetyCertificateOutlined,
+  CodeOutlined,
+  CheckCircleOutlined,
+  CloseCircleOutlined,
+  ClockCircleOutlined,
+  CopyOutlined,
+  SearchOutlined,
+  ThunderboltOutlined,
 } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
 import { useTheme } from '@openarp/client';
-import { WorkbenchSkill, SkillCategory, SkillSource } from './workbench/types';
 import {
-  getStoredSkills, saveStoredSkills,
-  getStoredSessions,
-  fetchSkillsFromApi, saveSkillToApi, deleteSkillFromApi, sendWorkbenchChatApi,
-} from './workbench/skillData';
-import { AiSkillDistillerModal } from './workbench/AiSkillDistillerModal';
+  fusionFetch,
+  PersonaRole,
+  getActivePersona,
+  PERSONA_CHANGE_EVENT,
+} from '../services/fusionApi';
 
 const { Title, Text, Paragraph } = Typography;
-const { Search, TextArea } = Input;
+const { TextArea } = Input;
 
-const CATEGORY_LABELS: Record<SkillCategory, string> = {
-  sales: 'Sales',
-  supply_chain: 'Supply Chain',
-  finance: 'Finance',
-  risk_control: 'Risk & Credit',
-  general: 'General',
+interface JsonSchemaProperty {
+  type?: string;
+  description?: string;
+  enum?: string[];
+  default?: any;
+  items?: { type?: string };
+}
+
+interface McpToolDescriptor {
+  name: string;
+  description?: string;
+  inputSchema?: {
+    type?: string;
+    properties?: Record<string, JsonSchemaProperty>;
+    required?: string[];
+    [key: string]: any;
+  };
+}
+
+interface RpcCallReceipt {
+  toolName: string;
+  persona: PersonaRole;
+  timestamp: string;
+  durationMs: number;
+  outcome: 'allow' | 'deny' | 'pending_approval' | 'error';
+  rawResponse: any;
+  errorMessage?: string;
+}
+
+const PERSONA_LABELS: Record<PersonaRole, { label: string; color: string }> = {
+  cfo: { label: 'CFO 全局视角', color: 'green' },
+  sales: { label: '华东销售', color: 'blue' },
+  mcp: { label: 'WorkBuddy MCP', color: 'purple' },
 };
 
-const SUGGESTED_ICONS = ['⚡', '🛡️', '📊', '💰', '🤖', '📑', '🔍', '⚙️', '🎯', '🚀'];
+function buildArgsTemplate(tool: McpToolDescriptor | null): string {
+  const props = tool?.inputSchema?.properties;
+  if (!props || typeof props !== 'object') {
+    return '{}';
+  }
+  const requiredSet = new Set(tool?.inputSchema?.required || []);
+  const template: Record<string, any> = {};
+  for (const [key, prop] of Object.entries(props)) {
+    if (prop.default !== undefined) {
+      template[key] = prop.default;
+    } else if (Array.isArray(prop.enum) && prop.enum.length > 0) {
+      template[key] = prop.enum[0];
+    } else if (prop.type === 'number' || prop.type === 'integer') {
+      template[key] = 0;
+    } else if (prop.type === 'boolean') {
+      template[key] = false;
+    } else if (prop.type === 'array') {
+      template[key] = [];
+    } else if (prop.type === 'object') {
+      template[key] = {};
+    } else if (requiredSet.has(key) || Object.keys(props).length <= 4) {
+      template[key] = '';
+    }
+  }
+  return JSON.stringify(template, null, 2);
+}
+
+function classifyTool(name: string): 'semantic' | 'compiler' | 'crud' {
+  if (name.includes('semantic')) return 'semantic';
+  if (name.startsWith('a2_')) return 'compiler';
+  return 'crud';
+}
 
 export function SkillsPage() {
-  const navigate = useNavigate();
   const { isDark } = useTheme();
 
-  // Skills state
-  const [skills, setSkills] = useState<WorkbenchSkill[]>(() => getStoredSkills());
-  const [activeTab, setActiveTab] = useState<'all' | 'builtin' | 'custom' | 'ai_distilled'>('all');
-  const [categoryFilter, setCategoryFilter] = useState<string>('all');
-  const [searchKeyword, setSearchKeyword] = useState<string>('');
+  const tokens = useMemo(
+    () => ({
+      surface: isDark ? '#19191c' : '#ffffff',
+      surfaceSecondary: isDark ? '#151518' : '#f7f7f8',
+      border: isDark ? '#27272a' : '#e4e4e7',
+      borderSubtle: isDark ? '#222225' : '#f1f1f4',
+      textPrimary: isDark ? '#f4f4f5' : '#18181b',
+      textSecondary: isDark ? '#9ca3af' : '#71717a',
+      primary: isDark ? '#3b82f6' : '#2563eb',
+      codeBg: isDark ? '#111113' : '#f8fafc',
+    }),
+    [isDark],
+  );
 
-  // AI Distiller Modal
-  const [isAiDistillerOpen, setIsAiDistillerOpen] = useState(false);
+  const [persona, setPersona] = useState<PersonaRole>(() => getActivePersona());
+  const [tools, setTools] = useState<McpToolDescriptor[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Editor Modal
-  const [isEditorOpen, setIsEditorOpen] = useState(false);
-  const [editingSkill, setEditingSkill] = useState<WorkbenchSkill | null>(null);
-  const [form] = Form.useForm();
+  const [categoryFilter, setCategoryFilter] = useState<
+    'all' | 'semantic' | 'compiler' | 'crud'
+  >('all');
+  const [searchKeyword, setSearchKeyword] = useState('');
 
-  // Test / Playground Modal
-  const [testingSkill, setTestingSkill] = useState<WorkbenchSkill | null>(null);
-  const [testParamValues, setTestParamValues] = useState<Record<string, any>>({});
+  // Selected tool & trial-run state
+  const [selectedToolName, setSelectedToolName] = useState<string | null>(null);
+  const [argsJson, setArgsJson] = useState<string>('{}');
+  const [calling, setCalling] = useState(false);
+  const [receipt, setReceipt] = useState<RpcCallReceipt | null>(null);
 
-  // Statistics
-  const stats = useMemo(() => {
-    const total = skills.length;
-    const builtinCount = skills.filter((s) => s.source === 'builtin').length;
-    const customCount = skills.filter((s) => s.source === 'custom').length;
-    const aiCount = skills.filter((s) => s.source === 'ai_distilled').length;
-    const totalUsage = skills.reduce((acc, curr) => acc + (curr.usageCount || 0), 0);
-    return { total, builtinCount, customCount, aiCount, totalUsage };
-  }, [skills]);
-
-  // Filter skills
-  const filteredSkills = useMemo(() => {
-    return skills.filter((s) => {
-      if (activeTab !== 'all' && s.source !== activeTab) return false;
-      if (categoryFilter !== 'all' && s.category !== categoryFilter) return false;
-      if (searchKeyword) {
-        const kw = searchKeyword.toLowerCase();
-        return (
-          s.name.toLowerCase().includes(kw) ||
-          s.command.toLowerCase().includes(kw) ||
-          s.description.toLowerCase().includes(kw)
-        );
+  const fetchTools = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await fusionFetch<any>('/api/mcp/rpc', {
+        method: 'POST',
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: Date.now(),
+          method: 'tools/list',
+          params: {},
+        }),
+      });
+      if (res?.error) {
+        throw new Error(res.error.message || 'MCP tools/list 返回错误');
       }
-      return true;
-    });
-  }, [skills, activeTab, categoryFilter, searchKeyword]);
-
-  // Sync skills from backend on mount
-  React.useEffect(() => {
-    fetchSkillsFromApi().then((data) => {
-      if (data && data.length > 0) setSkills(data);
-    });
+      const list: McpToolDescriptor[] = Array.isArray(res?.result?.tools)
+        ? res.result.tools
+        : [];
+      setTools(list);
+      setSelectedToolName((prev) => {
+        if (prev && list.some((t) => t.name === prev)) return prev;
+        return list[0]?.name ?? null;
+      });
+    } catch (err: any) {
+      setLoadError(err?.message || '无法加载 MCP 工具与技能注册表');
+      setTools([]);
+      setSelectedToolName(null);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  // Skill save / update / delete handlers
-  const handleSaveSkill = (updated: WorkbenchSkill) => {
-    setSkills((prev) => {
-      const exists = prev.some((s) => s.id === updated.id);
-      const next = exists ? prev.map((s) => (s.id === updated.id ? updated : s)) : [updated, ...prev];
-      return next;
-    });
-    saveSkillToApi(updated);
-  };
+  useEffect(() => {
+    fetchTools();
+  }, [fetchTools]);
 
-  const handleDeleteSkill = (skillId: string) => {
-    setSkills((prev) => {
-      const next = prev.filter((s) => s.id !== skillId);
-      return next;
-    });
-    deleteSkillFromApi(skillId);
-    message.success('Skill deleted successfully!');
-  };
-
-  const handleSaveDistilledSkill = (newSkill: WorkbenchSkill) => {
-    handleSaveSkill(newSkill);
-    setIsAiDistillerOpen(false);
-    message.success(`Successfully distilled and deployed skill [${newSkill.name}]!`);
-  };
-
-  // Open custom editor
-  const handleOpenCreateCustomSkill = () => {
-    setEditingSkill(null);
-    form.resetFields();
-    form.setFieldsValue({
-      category: 'sales',
-      icon: '⚡',
-      actionType: 'create_sales_order',
-      promptTemplate: 'Automated business execution for [{{target}}].',
-    });
-    setIsEditorOpen(true);
-  };
-
-  const handleEditSkill = (s: WorkbenchSkill) => {
-    setEditingSkill(s);
-    form.setFieldsValue({
-      name: s.name,
-      icon: s.icon,
-      command: s.command,
-      category: s.category,
-      description: s.description,
-      promptTemplate: s.promptTemplate,
-      actionType: s.actionType,
-    });
-    setIsEditorOpen(true);
-  };
-
-  const handleSubmitEditor = () => {
-    form.validateFields().then((vals) => {
-      const updated: WorkbenchSkill = {
-        id: editingSkill ? editingSkill.id : `skill-custom-${Date.now()}`,
-        name: vals.name,
-        icon: vals.icon || '⚡',
-        command: vals.command.startsWith('/') ? vals.command : `/${vals.command}`,
-        category: vals.category,
-        source: editingSkill ? editingSkill.source : 'custom',
-        description: vals.description,
-        promptTemplate: vals.promptTemplate,
-        parameters: editingSkill ? editingSkill.parameters : [
-          { name: 'param1', label: 'Param 1', type: 'string', required: true }
-        ],
-        actionType: vals.actionType,
-        usageCount: editingSkill ? editingSkill.usageCount : 0,
-        author: editingSkill ? editingSkill.author : 'Custom Authored',
-        updatedAt: 'Just now',
-      };
-      handleSaveSkill(updated);
-      setIsEditorOpen(false);
-      message.success(`Skill [${updated.name}] successfully ${editingSkill ? 'updated' : 'created'}!`);
-    });
-  };
-
-  // Launch skill in Workbench
-  const handleLaunchInWorkbench = (skill: WorkbenchSkill) => {
-    // Increment usage count
-    const updated: WorkbenchSkill = {
-      ...skill,
-      usageCount: (skill.usageCount || 0) + 1,
-      updatedAt: 'Just now',
+  useEffect(() => {
+    const handlePersonaChange = (e: Event) => {
+      const custom = e as CustomEvent<{ persona?: PersonaRole }>;
+      setPersona(custom?.detail?.persona || getActivePersona());
+      fetchTools();
     };
-    handleSaveSkill(updated);
-    navigate(`/admin/operations?useSkill=${skill.id}`);
-  };
+    window.addEventListener(PERSONA_CHANGE_EVENT, handlePersonaChange);
+    return () =>
+      window.removeEventListener(PERSONA_CHANGE_EVENT, handlePersonaChange);
+  }, [fetchTools]);
 
-  const [isSandboxRunning, setIsSandboxRunning] = useState(false);
-  const [sandboxOutput, setSandboxOutput] = useState<string | null>(null);
+  const selectedTool = useMemo(
+    () => tools.find((t) => t.name === selectedToolName) || null,
+    [tools, selectedToolName],
+  );
 
-  // Open Testing Modal
-  const handleOpenTestingModal = (skill: WorkbenchSkill) => {
-    setTestingSkill(skill);
-    setSandboxOutput(null);
-    setIsSandboxRunning(false);
-    const initialVals: Record<string, any> = {};
-    if (skill.parameters) {
-      skill.parameters.forEach((p) => {
-        initialVals[p.name] = p.defaultValue !== undefined ? p.defaultValue : '';
-      });
-    }
-    setTestParamValues(initialVals);
-  };
+  // Sync default args template whenever selected tool changes
+  useEffect(() => {
+    setArgsJson(buildArgsTemplate(selectedTool));
+    setReceipt(null);
+  }, [selectedTool]);
 
-  // Computed live compiled prompt in test sandbox
-  const liveCompiledPrompt = useMemo(() => {
-    if (!testingSkill) return '';
-    let result = testingSkill.promptTemplate;
-    Object.entries(testParamValues).forEach(([k, v]) => {
-      const regex = new RegExp(`\\{\\{${k}\\}\\}`, 'g');
-      result = result.replace(regex, String(v || ''));
+  const filteredTools = useMemo(() => {
+    const kw = searchKeyword.trim().toLowerCase();
+    return tools.filter((t) => {
+      if (categoryFilter !== 'all' && classifyTool(t.name) !== categoryFilter) {
+        return false;
+      }
+      if (!kw) return true;
+      return (
+        t.name.toLowerCase().includes(kw) ||
+        (t.description || '').toLowerCase().includes(kw)
+      );
     });
-    return result;
-  }, [testingSkill, testParamValues]);
+  }, [tools, categoryFilter, searchKeyword]);
 
-  // Execute in test sandbox
-  const handleRunSandbox = async () => {
-    if (!testingSkill || !liveCompiledPrompt) return;
-    setIsSandboxRunning(true);
-    setSandboxOutput(null);
+  const counts = useMemo(() => {
+    let semantic = 0;
+    let compiler = 0;
+    let crud = 0;
+    for (const t of tools) {
+      const c = classifyTool(t.name);
+      if (c === 'semantic') semantic += 1;
+      else if (c === 'compiler') compiler += 1;
+      else crud += 1;
+    }
+    return { total: tools.length, semantic, compiler, crud };
+  }, [tools]);
+
+  const handleRunTool = async () => {
+    if (!selectedTool) {
+      message.warning('请先从左侧选择一个 MCP 工具或技能');
+      return;
+    }
+
+    let parsedArgs: Record<string, any> = {};
     try {
-      const res = await sendWorkbenchChatApi('sandbox-test', liveCompiledPrompt, testingSkill);
-      setSandboxOutput(res.reply);
-      message.success('Sandbox inference executed successfully!');
+      const raw = argsJson.trim() || '{}';
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        message.error('参数必须是合法的 JSON 对象（例如 {"question": "..."}）');
+        return;
+      }
+      parsedArgs = parsed;
     } catch (err: any) {
-      setSandboxOutput(`Execution failed: ${err.message}`);
+      message.error(`JSON 参数解析失败：${err?.message || '语法错误'}`);
+      return;
+    }
+
+    setCalling(true);
+    const startMs = performance.now();
+    try {
+      const res = await fusionFetch<any>('/api/mcp/rpc', {
+        method: 'POST',
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: Date.now(),
+          method: 'tools/call',
+          params: {
+            name: selectedTool.name,
+            arguments: parsedArgs,
+          },
+        }),
+      });
+      const durationMs = Math.round(performance.now() - startMs);
+      const timestamp = new Date().toLocaleTimeString();
+
+      if (res?.error) {
+        const code = res.error.code;
+        const msg = res.error.message || 'MCP 工具调用被拒绝';
+        const isAsk =
+          code === -32004 ||
+          res.error?.data?.decision === 'ask' ||
+          msg.toLowerCase().includes('approval');
+        const isDeny =
+          code === -32003 ||
+          res.error?.data?.blocked === true ||
+          res.error?.data?.decision === 'deny' ||
+          msg.toLowerCase().includes('forbidden') ||
+          msg.toLowerCase().includes('denied');
+
+        setReceipt({
+          toolName: selectedTool.name,
+          persona,
+          timestamp,
+          durationMs,
+          outcome: isAsk ? 'pending_approval' : isDeny ? 'deny' : 'error',
+          rawResponse: res,
+          errorMessage: msg,
+        });
+      } else if (
+        res?.result?.status === 'pending_approval' ||
+        res?.result?.evaluation?.decision === 'ask'
+      ) {
+        setReceipt({
+          toolName: selectedTool.name,
+          persona,
+          timestamp,
+          durationMs,
+          outcome: 'pending_approval',
+          rawResponse: res,
+        });
+      } else {
+        setReceipt({
+          toolName: selectedTool.name,
+          persona,
+          timestamp,
+          durationMs,
+          outcome: 'allow',
+          rawResponse: res,
+        });
+      }
+    } catch (err: any) {
+      const durationMs = Math.round(performance.now() - startMs);
+      setReceipt({
+        toolName: selectedTool.name,
+        persona,
+        timestamp: new Date().toLocaleTimeString(),
+        durationMs,
+        outcome: 'error',
+        rawResponse: { error: err?.message || '请求失败' },
+        errorMessage: err?.message || 'tools/call 请求失败',
+      });
     } finally {
-      setIsSandboxRunning(false);
+      setCalling(false);
     }
   };
+
+  const formattedResultContent = useMemo(() => {
+    if (!receipt?.rawResponse?.result) return null;
+    const content = receipt.rawResponse.result.content;
+    if (!Array.isArray(content) || content.length === 0) return null;
+    return content.map((c: any, idx: number) => {
+      if (c?.type === 'text' && typeof c.text === 'string') {
+        try {
+          const parsed = JSON.parse(c.text);
+          return {
+            key: idx,
+            text: JSON.stringify(parsed, null, 2),
+          };
+        } catch {
+          return { key: idx, text: c.text };
+        }
+      }
+      return { key: idx, text: JSON.stringify(c, null, 2) };
+    });
+  }, [receipt]);
+
+  const personaInfo = PERSONA_LABELS[persona];
 
   return (
-    <div style={{ maxWidth: 1400, margin: '0 auto' }}>
-      {/* ─── Top Header Banner ──────────────────────────────────────────────── */}
-      <div
+    <div style={{ maxWidth: 1440, margin: '0 auto' }}>
+      {/* ─── Header Banner ─────────────────────────────────────────────────── */}
+      <Card
         style={{
-          background: isDark
-            ? 'var(--openarp-surface)'
-            : 'linear-gradient(135deg, #ffffff 0%, #f8fafc 100%)',
-          border: '1px solid var(--openarp-border)',
-          borderRadius: 16,
-          padding: '24px 28px',
-          marginBottom: 24,
-          boxShadow: isDark ? '0 8px 32px rgba(0, 0, 0, 0.35)' : '0 2px 8px rgba(0, 0, 0, 0.04)',
+          background: tokens.surface,
+          border: `1px solid ${tokens.border}`,
+          borderRadius: 12,
+          marginBottom: 16,
         }}
+        styles={{ body: { padding: '18px 22px' } }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
-          <Space align="start" size={16}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 16,
+          }}
+        >
+          <Space align="center" size={12}>
             <div
               style={{
-                width: 48,
-                height: 48,
-                borderRadius: 12,
-                background: 'linear-gradient(135deg, #6366f1 0%, #38bdf8 100%)',
+                width: 40,
+                height: 40,
+                borderRadius: 10,
+                background: isDark ? 'rgba(99, 102, 241, 0.18)' : '#eef2ff',
+                border: `1px solid ${isDark ? 'rgba(99, 102, 241, 0.35)' : '#c7d2fe'}`,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow: isDark ? '0 0 20px rgba(99, 102, 241, 0.45)' : '0 4px 12px rgba(99, 102, 241, 0.25)',
+                color: '#6366f1',
               }}
             >
-              <ThunderboltOutlined style={{ fontSize: 26, color: '#ffffff' }} />
+              <ApiOutlined style={{ fontSize: 20 }} />
             </div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <Title level={3} style={{ color: 'var(--openarp-text-primary)', margin: 0, fontWeight: 700 }}>
-                  Enterprise Skills Hub
-                </Title>
-                <Tag
+              <Space size={8} align="center" wrap>
+                <Title
+                  level={4}
                   style={{
-                    background: isDark ? 'rgba(56, 189, 248, 0.15)' : '#e0f2fe',
-                    border: isDark ? '1px solid rgba(56, 189, 248, 0.3)' : '1px solid #bae6fd',
-                    color: isDark ? '#38bdf8' : '#0284c7',
-                    borderRadius: 10,
-                    fontWeight: 600,
+                    margin: 0,
+                    color: tokens.textPrimary,
+                    fontWeight: 700,
                   }}
                 >
-                  Prompt Templating · Intent Slots · Dynamic Distillation
+                  MCP 工具与技能注册中心
+                </Title>
+                <Tag
+                  color={personaInfo.color}
+                  icon={<SafetyCertificateOutlined />}
+                  style={{ margin: 0 }}
+                >
+                  当前视角：{personaInfo.label}
                 </Tag>
+                <Tag style={{ margin: 0, fontFamily: 'monospace' }}>
+                  JSON-RPC 2.0 · /api/mcp/rpc
+                </Tag>
+              </Space>
+              <div
+                style={{
+                  fontSize: 12.5,
+                  color: tokens.textSecondary,
+                  marginTop: 4,
+                }}
+              >
+                实时同步服务端 <code>tools/list</code> 已注册语义工具与集合 CRUD 技能，支持在线{' '}
+                <code>tools/call</code> 试跑与 5 级权限管道拦截验证
               </div>
-              <Paragraph style={{ color: 'var(--openarp-text-secondary)', margin: '6px 0 0', fontSize: 13, maxWidth: 800 }}>
-                Unified repository for enterprise capabilities: standard built-in skills, custom-authored workflows, and AI-distilled patterns extracted from conversational chat history.
-              </Paragraph>
             </div>
           </Space>
 
-          <Space size={12}>
+          <Space size={8} wrap>
+            <Tag color="blue" style={{ margin: 0 }}>
+              已注册工具：{counts.total}
+            </Tag>
+            <Tag color="purple" style={{ margin: 0 }}>
+              语义/编译：{counts.semantic + counts.compiler}
+            </Tag>
+            <Tag color="cyan" style={{ margin: 0 }}>
+              集合 CRUD：{counts.crud}
+            </Tag>
             <Button
-              type="primary"
-              icon={<BulbOutlined />}
-              style={{
-                background: 'linear-gradient(135deg, #a855f7 0%, #ec4899 100%)',
-                borderColor: 'transparent',
-                borderRadius: 8,
-                fontWeight: 600,
-                height: 38,
-                boxShadow: '0 0 16px rgba(168, 85, 247, 0.35)',
-              }}
-              onClick={() => setIsAiDistillerOpen(true)}
+              size="small"
+              icon={<ReloadOutlined spin={loading} />}
+              onClick={fetchTools}
+              disabled={loading}
             >
-              ✨ AI Distill New Skill
-            </Button>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              style={{
-                background: '#3b82f6',
-                borderColor: '#3b82f6',
-                borderRadius: 8,
-                fontWeight: 600,
-                height: 38,
-              }}
-              onClick={handleOpenCreateCustomSkill}
-            >
-              Write Custom Skill
-            </Button>
-            <Button
-              icon={<ArrowRightOutlined />}
-              style={{
-                background: isDark ? 'var(--openarp-surface-secondary)' : '#ffffff',
-                borderColor: 'var(--openarp-border)',
-                color: 'var(--openarp-text-primary)',
-                borderRadius: 8,
-                height: 38,
-              }}
-              onClick={() => navigate('/admin/operations')}
-            >
-              Launch in Workbench
+              刷新 tools/list
             </Button>
           </Space>
         </div>
+      </Card>
 
-        {/* ─── Metric Stats Row ────────────────────────────────────────────── */}
-        <div style={{ marginTop: 24, paddingTop: 20, borderTop: '1px solid var(--openarp-border)' }}>
-          <Row gutter={[20, 16]}>
-            <Col xs={12} sm={8} md={4} lg={4}>
-              <Card
-                bordered={false}
-                style={{ background: isDark ? 'var(--openarp-surface-secondary)' : '#f8fafc', borderRadius: 10, border: '1px solid var(--openarp-border)' }}
-                bodyStyle={{ padding: '12px 16px' }}
-              >
-                <Statistic
-                  title={<Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>Total Catalog Skills</Text>}
-                  value={stats.total}
-                  valueStyle={{ color: 'var(--openarp-text-primary)', fontSize: 22, fontWeight: 700 }}
-                />
-              </Card>
-            </Col>
-            <Col xs={12} sm={8} md={4} lg={4}>
-              <Card
-                bordered={false}
-                style={{ background: isDark ? 'var(--openarp-surface-secondary)' : '#f8fafc', borderRadius: 10, border: '1px solid var(--openarp-border)' }}
-                bodyStyle={{ padding: '12px 16px' }}
-              >
-                <Statistic
-                  title={<Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>Standard Built-in</Text>}
-                  value={stats.builtinCount}
-                  valueStyle={{ color: isDark ? '#38bdf8' : '#0284c7', fontSize: 22, fontWeight: 700 }}
-                />
-              </Card>
-            </Col>
-            <Col xs={12} sm={8} md={4} lg={4}>
-              <Card
-                bordered={false}
-                style={{ background: isDark ? 'var(--openarp-surface-secondary)' : '#f8fafc', borderRadius: 10, border: '1px solid var(--openarp-border)' }}
-                bodyStyle={{ padding: '12px 16px' }}
-              >
-                <Statistic
-                  title={<Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>Custom Authored</Text>}
-                  value={stats.customCount}
-                  valueStyle={{ color: isDark ? '#60a5fa' : '#2563eb', fontSize: 22, fontWeight: 700 }}
-                />
-              </Card>
-            </Col>
-            <Col xs={12} sm={8} md={4} lg={4}>
-              <Card
-                bordered={false}
-                style={{ background: isDark ? 'rgba(168, 85, 247, 0.1)' : '#faf5ff', borderRadius: 10, border: isDark ? '1px solid rgba(168, 85, 247, 0.25)' : '1px solid #e9d5ff' }}
-                bodyStyle={{ padding: '12px 16px' }}
-              >
-                <Statistic
-                  title={<Text style={{ color: isDark ? '#c084fc' : '#7e22ce', fontSize: 12 }}>✨ AI Distilled</Text>}
-                  value={stats.aiCount}
-                  valueStyle={{ color: isDark ? '#c084fc' : '#7e22ce', fontSize: 22, fontWeight: 700 }}
-                />
-              </Card>
-            </Col>
-            <Col xs={12} sm={8} md={4} lg={4}>
-              <Card
-                bordered={false}
-                style={{ background: isDark ? 'var(--openarp-surface-secondary)' : '#f8fafc', borderRadius: 10, border: '1px solid var(--openarp-border)' }}
-                bodyStyle={{ padding: '12px 16px' }}
-              >
-                <Statistic
-                  title={<Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>Total Invocations</Text>}
-                  value={stats.totalUsage}
-                  valueStyle={{ color: isDark ? '#34d399' : '#059669', fontSize: 22, fontWeight: 700 }}
-                />
-              </Card>
-            </Col>
-            <Col xs={12} sm={8} md={4} lg={4}>
-              <Card
-                bordered={false}
-                style={{ background: isDark ? 'var(--openarp-surface-secondary)' : '#f8fafc', borderRadius: 10, border: '1px solid var(--openarp-border)' }}
-                bodyStyle={{ padding: '12px 16px' }}
-              >
-                <Statistic
-                  title={<Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>Intent Alignment</Text>}
-                  value={98.8}
-                  suffix="%"
-                  valueStyle={{ color: isDark ? '#fbbf24' : '#d97706', fontSize: 22, fontWeight: 700 }}
-                />
-              </Card>
-            </Col>
-          </Row>
-        </div>
-      </div>
-
-      {/* ─── Filter & Search Bar ────────────────────────────────────────────── */}
-      <div
+      {/* ─── Filter Bar ────────────────────────────────────────────────────── */}
+      <Card
         style={{
-          background: 'var(--openarp-surface)',
-          border: '1px solid var(--openarp-border)',
+          background: tokens.surface,
+          border: `1px solid ${tokens.border}`,
           borderRadius: 12,
-          padding: '14px 20px',
-          marginBottom: 20,
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 14,
+          marginBottom: 16,
         }}
+        styles={{ body: { padding: '12px 18px' } }}
       >
-        <Tabs
-          activeKey={activeTab}
-          onChange={(k) => setActiveTab(k as any)}
-          style={{ marginBottom: 0 }}
-          items={[
-            { key: 'all', label: `All Skills (${skills.length})` },
-            { key: 'builtin', label: `Standard Built-in (${skills.filter((s) => s.source === 'builtin').length})` },
-            { key: 'custom', label: `Custom Authored (${skills.filter((s) => s.source === 'custom').length})` },
-            {
-              key: 'ai_distilled',
-              label: (
-                <Space size={6}>
-                  <span>✨ AI Distilled</span>
-                  <Badge
-                    count={skills.filter((s) => s.source === 'ai_distilled').length}
-                    style={{ backgroundColor: '#8b5cf6' }}
-                  />
-                </Space>
-              ),
-            },
-          ]}
-        />
-
-        <Space size={12}>
-          <Select
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 12,
+          }}
+        >
+          <Segmented
+            size="small"
             value={categoryFilter}
-            onChange={setCategoryFilter}
-            style={{ width: 140 }}
+            onChange={(val) => setCategoryFilter(val as any)}
             options={[
-              { value: 'all', label: 'All Domains' },
-              { value: 'sales', label: 'Sales' },
-              { value: 'supply_chain', label: 'Supply Chain' },
-              { value: 'finance', label: 'Finance' },
-              { value: 'risk_control', label: 'Risk & Credit' },
-              { value: 'general', label: 'General' },
+              { value: 'all', label: `全部工具 (${counts.total})` },
+              { value: 'semantic', label: `语义查询 (${counts.semantic})` },
+              { value: 'compiler', label: `编译工具 (${counts.compiler})` },
+              { value: 'crud', label: `集合 CRUD (${counts.crud})` },
             ]}
           />
-          <Search
-            placeholder="Search skill name, slash command (/order), or description..."
+
+          <Input
             allowClear
+            prefix={<SearchOutlined style={{ color: tokens.textSecondary }} />}
+            placeholder="按工具名称或描述过滤..."
             value={searchKeyword}
             onChange={(e) => setSearchKeyword(e.target.value)}
             style={{ width: 280 }}
           />
-        </Space>
-      </div>
+        </div>
+      </Card>
 
-      {/* ─── Skills Grid ────────────────────────────────────────────────────── */}
-      {filteredSkills.length === 0 ? (
+      {/* ─── Master-Detail Layout: Registered Tools List + Online Trial Call ── */}
+      {loading ? (
         <Card
           style={{
-            background: 'var(--openarp-surface)',
-            border: '1px dashed var(--openarp-border)',
+            background: tokens.surface,
+            border: `1px solid ${tokens.border}`,
             borderRadius: 12,
-            padding: '48px 0',
-            textAlign: 'center',
           }}
         >
-          <Empty description={<span style={{ color: '#64748b' }}>No matching enterprise skills found</span>}>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={handleOpenCreateCustomSkill}
-              style={{ marginTop: 12, borderRadius: 8 }}
-            >
-              Create New Skill
-            </Button>
-          </Empty>
+          <div style={{ padding: '48px 0', textAlign: 'center' }}>
+            <Spin tip="正在调用 POST /api/mcp/rpc (tools/list) 拉取已注册工具..." />
+          </div>
         </Card>
+      ) : loadError ? (
+        <Alert
+          type="error"
+          showIcon
+          message="MCP 工具列表加载失败"
+          description={loadError}
+          action={
+            <Button size="small" onClick={fetchTools}>
+              重试
+            </Button>
+          }
+        />
       ) : (
-        <Row gutter={[20, 20]}>
-          {filteredSkills.map((skill) => {
-            const isAi = skill.source === 'ai_distilled';
-            const isCustom = skill.source === 'custom';
+        <Row gutter={[16, 16]}>
+          {/* Left: Registered Tools & JSON Schema Cards */}
+          <Col xs={24} lg={13}>
+            {filteredTools.length === 0 ? (
+              <Card
+                style={{
+                  background: tokens.surface,
+                  border: `1px solid ${tokens.border}`,
+                  borderRadius: 12,
+                }}
+              >
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="暂无匹配的 MCP 工具或技能"
+                />
+              </Card>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {filteredTools.map((tool) => {
+                  const isSelected = selectedToolName === tool.name;
+                  const props = tool.inputSchema?.properties || {};
+                  const propEntries = Object.entries(props);
+                  const requiredSet = new Set(tool.inputSchema?.required || []);
+                  const kind = classifyTool(tool.name);
 
-            return (
-              <Col xs={24} lg={12} key={skill.id}>
-                <Card
-                  hoverable
-                  style={{
-                    background: isDark
-                      ? (isAi
-                        ? 'linear-gradient(135deg, rgba(139, 92, 246, 0.12) 0%, #19191c 100%)'
-                        : isCustom
-                        ? 'linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, #19191c 100%)'
-                        : 'var(--openarp-surface)')
-                      : (isAi
-                        ? 'linear-gradient(135deg, #faf5ff 0%, #ffffff 100%)'
-                        : isCustom
-                        ? 'linear-gradient(135deg, #eff6ff 0%, #ffffff 100%)'
-                        : 'var(--openarp-surface)'),
-                    border: isAi
-                      ? (isDark ? '1px solid rgba(168, 85, 247, 0.4)' : '1px solid #e9d5ff')
-                      : isCustom
-                      ? (isDark ? '1px solid rgba(59, 130, 246, 0.35)' : '1px solid #bfdbfe')
-                      : '1px solid var(--openarp-border)',
-                    borderRadius: 14,
-                    transition: 'all 0.25s ease',
-                    boxShadow: isDark
-                      ? (isAi ? '0 4px 20px rgba(168, 85, 247, 0.1)' : 'none')
-                      : '0 2px 8px rgba(0, 0, 0, 0.04)',
-                  }}
-                  bodyStyle={{ padding: 20 }}
-                >
-                  {/* Card Header */}
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
-                    <Space align="center" size={12}>
+                  return (
+                    <Card
+                      key={tool.name}
+                      hoverable
+                      onClick={() => setSelectedToolName(tool.name)}
+                      style={{
+                        background: tokens.surface,
+                        border: isSelected
+                          ? `1.5px solid ${tokens.primary}`
+                          : `1px solid ${tokens.border}`,
+                        borderRadius: 10,
+                      }}
+                      styles={{ body: { padding: '14px 16px' } }}
+                    >
                       <div
                         style={{
-                          width: 44,
-                          height: 44,
-                          borderRadius: 10,
-                          background: isAi
-                            ? (isDark ? 'rgba(168, 85, 247, 0.2)' : '#f3e8ff')
-                            : isCustom
-                            ? (isDark ? 'rgba(59, 130, 246, 0.2)' : '#dbeafe')
-                            : (isDark ? 'rgba(99, 102, 241, 0.2)' : '#e0e7ff'),
                           display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: 22,
-                          border: isAi
-                            ? (isDark ? '1px solid rgba(168, 85, 247, 0.35)' : '1px solid #d8b4fe')
-                            : '1px solid var(--openarp-border)',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          gap: 10,
+                          marginBottom: 6,
                         }}
                       >
-                        {skill.icon}
-                      </div>
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <Text strong style={{ color: 'var(--openarp-text-primary)', fontSize: 16 }}>
-                            {skill.name}
+                        <Space size={8} wrap>
+                          <ThunderboltOutlined
+                            style={{
+                              color: isSelected
+                                ? tokens.primary
+                                : tokens.textSecondary,
+                            }}
+                          />
+                          <Text
+                            strong
+                            style={{
+                              fontFamily:
+                                "'JetBrains Mono', ui-monospace, monospace",
+                              fontSize: 13.5,
+                              color: tokens.textPrimary,
+                            }}
+                          >
+                            {tool.name}
                           </Text>
                           <Tag
+                            color={
+                              kind === 'semantic'
+                                ? 'purple'
+                                : kind === 'compiler'
+                                  ? 'blue'
+                                  : 'cyan'
+                            }
+                            style={{ margin: 0, fontSize: 10.5 }}
+                          >
+                            {kind === 'semantic'
+                              ? 'Semantic'
+                              : kind === 'compiler'
+                                ? 'Compiler'
+                                : 'CRUD Skill'}
+                          </Tag>
+                        </Space>
+
+                        <Button
+                          size="small"
+                          type={isSelected ? 'primary' : 'default'}
+                          icon={<PlayCircleOutlined />}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedToolName(tool.name);
+                          }}
+                        >
+                          {isSelected ? '已选中' : '试跑'}
+                        </Button>
+                      </div>
+
+                      <Paragraph
+                        style={{
+                          margin: '0 0 10px',
+                          fontSize: 12.5,
+                          color: tokens.textSecondary,
+                        }}
+                      >
+                        {tool.description || '暂无工具描述'}
+                      </Paragraph>
+
+                      {/* JSON Schema Parameters */}
+                      <div
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: 6,
+                          background: tokens.surfaceSecondary,
+                          border: `1px solid ${tokens.borderSubtle}`,
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 600,
+                            color: tokens.textSecondary,
+                            marginBottom: propEntries.length > 0 ? 6 : 0,
+                          }}
+                        >
+                          JSON Schema 参数（{propEntries.length} 个字段）
+                        </div>
+                        {propEntries.length === 0 ? (
+                          <Text
                             style={{
-                              borderRadius: 4,
-                              fontFamily: 'monospace',
-                              fontSize: 11,
-                              background: isDark ? 'rgba(56, 189, 248, 0.15)' : '#e0f2fe',
-                              borderColor: 'transparent',
-                              color: isDark ? '#38bdf8' : '#0284c7',
-                              fontWeight: 600,
+                              fontSize: 11.5,
+                              color: tokens.textSecondary,
                             }}
                           >
-                            {skill.command}
-                          </Tag>
-                        </div>
-                        <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>
-                          {CATEGORY_LABELS[skill.category]} · {skill.author}
-                        </Text>
+                            无参数要求（传入 {'{}'}）
+                          </Text>
+                        ) : (
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 4,
+                            }}
+                          >
+                            {propEntries.map(([paramName, schema]) => (
+                              <div
+                                key={paramName}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'baseline',
+                                  gap: 6,
+                                  fontSize: 11.5,
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <code
+                                  style={{
+                                    color: tokens.primary,
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  {paramName}
+                                </code>
+                                <Tag
+                                  style={{
+                                    margin: 0,
+                                    fontSize: 10,
+                                    lineHeight: '16px',
+                                  }}
+                                >
+                                  {schema.type || 'any'}
+                                </Tag>
+                                {requiredSet.has(paramName) && (
+                                  <Tag
+                                    color="red"
+                                    style={{
+                                      margin: 0,
+                                      fontSize: 10,
+                                      lineHeight: '16px',
+                                    }}
+                                  >
+                                    required
+                                  </Tag>
+                                )}
+                                {Array.isArray(schema.enum) && (
+                                  <Text
+                                    style={{
+                                      fontSize: 11,
+                                      fontFamily: 'monospace',
+                                      color: tokens.textSecondary,
+                                    }}
+                                  >
+                                    [{schema.enum.join(' | ')}]
+                                  </Text>
+                                )}
+                                {schema.description && (
+                                  <Text
+                                    style={{
+                                      fontSize: 11.5,
+                                      color: tokens.textSecondary,
+                                    }}
+                                  >
+                                    — {schema.description}
+                                  </Text>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                    </Space>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </Col>
 
-                    <div>
-                      {isAi && (
-                        <Tag color="purple" style={{ borderRadius: 10, fontSize: 11, border: 'none', padding: '2px 8px' }}>
-                          ✨ AI Distilled
-                        </Tag>
-                      )}
-                      {isCustom && (
-                        <Tag color="blue" style={{ borderRadius: 10, fontSize: 11, border: 'none', padding: '2px 8px' }}>
-                          👤 Custom Authored
-                        </Tag>
-                      )}
-                      {skill.source === 'builtin' && (
-                        <Tag color="default" style={{ borderRadius: 10, fontSize: 11, border: 'none', padding: '2px 8px' }}>
-                          Standard Built-in
-                        </Tag>
-                      )}
-                    </div>
+          {/* Right: Live Online Trial Call (tools/call) & 5-Tier Pipeline Receipt */}
+          <Col xs={24} lg={11}>
+            <Card
+              style={{
+                background: tokens.surface,
+                border: `1px solid ${tokens.border}`,
+                borderRadius: 12,
+                position: 'sticky',
+                top: 72,
+              }}
+              styles={{ body: { padding: '16px 18px' } }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 12,
+                  flexWrap: 'wrap',
+                  gap: 8,
+                }}
+              >
+                <Space size={8}>
+                  <CodeOutlined style={{ color: tokens.primary }} />
+                  <Text strong style={{ color: tokens.textPrimary }}>
+                    在线试跑 (tools/call)
+                  </Text>
+                </Space>
+                {selectedTool && (
+                  <Tag
+                    color="blue"
+                    style={{ margin: 0, fontFamily: 'monospace' }}
+                  >
+                    {selectedTool.name}
+                  </Tag>
+                )}
+              </div>
+
+              {!selectedTool ? (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="请从左侧选择一个工具以填写参数并在线试跑"
+                />
+              ) : (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 12,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: tokens.textSecondary,
+                    }}
+                  >
+                    {selectedTool.description}
                   </div>
 
-                  {/* Description */}
-                  <Paragraph
-                    ellipsis={{ rows: 2 }}
-                    style={{ color: 'var(--openarp-text-secondary)', fontSize: 13, margin: '10px 0 12px', minHeight: 40 }}
-                  >
-                    {skill.description}
-                  </Paragraph>
-
-                  {/* AI Distilled Reason */}
-                  {skill.aiDistilledReason && (
+                  <div>
                     <div
                       style={{
-                        background: isDark ? 'rgba(168, 85, 247, 0.12)' : '#faf5ff',
-                        border: isDark ? '1px solid rgba(168, 85, 247, 0.25)' : '1px solid #e9d5ff',
-                        borderRadius: 8,
-                        padding: '8px 12px',
-                        marginBottom: 12,
-                        fontSize: 12,
-                        color: isDark ? '#d8b4fe' : '#7e22ce',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        marginBottom: 6,
                       }}
                     >
-                      💡 <strong>Distillation Context:</strong> {skill.aiDistilledReason}
-                    </div>
-                  )}
-
-                  {/* Parameters Preview */}
-                  {skill.parameters && skill.parameters.length > 0 && (
-                    <div style={{ marginBottom: 14 }}>
-                      <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 11, display: 'block', marginBottom: 4 }}>
-                        Slots & Parameters:
+                      <Text
+                        strong
+                        style={{ fontSize: 12, color: tokens.textPrimary }}
+                      >
+                        JSON 参数 (params.arguments)
                       </Text>
-                      <Space size={6} wrap>
-                        {skill.parameters.map((p) => (
-                          <Tag
-                            key={p.name}
-                            style={{
-                              borderRadius: 4,
-                              fontSize: 11,
-                              background: isDark ? 'rgba(255, 255, 255, 0.05)' : '#f4f4f5',
-                              borderColor: 'var(--openarp-border)',
-                              color: 'var(--openarp-text-primary)',
-                            }}
-                          >
-                            <span style={{ color: isDark ? '#38bdf8' : '#0284c7' }}>{`{{${p.name}}}`}</span>
-                            <span style={{ opacity: 0.65, marginLeft: 4 }}>({p.label})</span>
-                          </Tag>
-                        ))}
-                      </Space>
+                      <Button
+                        type="link"
+                        size="small"
+                        style={{ padding: 0, height: 'auto', fontSize: 12 }}
+                        onClick={() =>
+                          setArgsJson(buildArgsTemplate(selectedTool))
+                        }
+                      >
+                        重置为 Schema 模板
+                      </Button>
                     </div>
-                  )}
+                    <TextArea
+                      rows={7}
+                      value={argsJson}
+                      onChange={(e) => setArgsJson(e.target.value)}
+                      style={{
+                        fontFamily:
+                          "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+                        fontSize: 12.5,
+                      }}
+                    />
+                  </div>
 
-                  {/* Card Footer Actions */}
                   <div
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
-                      borderTop: '1px solid var(--openarp-border)',
-                      paddingTop: 12,
-                      marginTop: 4,
+                      gap: 10,
                     }}
                   >
-                    <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>
-                      Called <strong style={{ color: isDark ? '#38bdf8' : '#0284c7' }}>{skill.usageCount}</strong> times · Updated {skill.updatedAt}
-                    </Text>
+                    <Space size={6}>
+                      <Badge
+                        color={
+                          persona === 'cfo'
+                            ? 'green'
+                            : persona === 'sales'
+                              ? 'blue'
+                              : 'purple'
+                        }
+                      />
+                      <Text
+                        style={{ fontSize: 11.5, color: tokens.textSecondary }}
+                      >
+                        经由 5 级权限管道校验 ({personaInfo.label})
+                      </Text>
+                    </Space>
+                    <Button
+                      type="primary"
+                      icon={<PlayCircleOutlined />}
+                      loading={calling}
+                      onClick={handleRunTool}
+                    >
+                      在线试跑 (tools/call)
+                    </Button>
+                  </div>
 
-                    <Space size={8}>
-                      <Tooltip title="Test parameters and prompt compilation in sandbox">
-                        <Button
-                          type="text"
-                          size="small"
-                          icon={<ExperimentOutlined style={{ color: 'var(--openarp-text-secondary)' }} />}
-                          onClick={() => handleOpenTestingModal(skill)}
-                          style={{ borderRadius: 6, color: 'var(--openarp-text-primary)' }}
+                  {/* Real Execution / Interception Receipt */}
+                  {calling && (
+                    <div style={{ padding: '24px 0', textAlign: 'center' }}>
+                      <Spin tip="正在发送 JSON-RPC tools/call 并校验 5 级权限管道..." />
+                    </div>
+                  )}
+
+                  {!calling && receipt && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                        marginTop: 4,
+                        paddingTop: 12,
+                        borderTop: `1px solid ${tokens.borderSubtle}`,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: 6,
+                        }}
+                      >
+                        <Space size={6}>
+                          {receipt.outcome === 'allow' && (
+                            <Tag
+                              color="success"
+                              icon={<CheckCircleOutlined />}
+                              style={{ margin: 0 }}
+                            >
+                              ALLOW · 执行成功
+                            </Tag>
+                          )}
+                          {receipt.outcome === 'deny' && (
+                            <Tag
+                              color="error"
+                              icon={<CloseCircleOutlined />}
+                              style={{ margin: 0 }}
+                            >
+                              DENY · 5 级权限管道已拦截
+                            </Tag>
+                          )}
+                          {receipt.outcome === 'pending_approval' && (
+                            <Tag
+                              color="warning"
+                              icon={<ClockCircleOutlined />}
+                              style={{ margin: 0 }}
+                            >
+                              PENDING_APPROVAL · 挂起等待人工审批
+                            </Tag>
+                          )}
+                          {receipt.outcome === 'error' && (
+                            <Tag
+                              color="error"
+                              icon={<CloseCircleOutlined />}
+                              style={{ margin: 0 }}
+                            >
+                              RPC ERROR
+                            </Tag>
+                          )}
+                          <Tag style={{ margin: 0 }}>{receipt.durationMs} ms</Tag>
+                        </Space>
+
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            color: tokens.textSecondary,
+                          }}
                         >
-                          Sandbox Test
-                        </Button>
-                      </Tooltip>
+                          {receipt.timestamp}
+                        </Text>
+                      </div>
 
-                      {(isCustom || isAi) && (
-                        <>
-                          <Tooltip title="Edit Skill">
-                            <Button
-                              type="text"
-                              size="small"
-                              icon={<EditOutlined style={{ color: 'var(--openarp-text-secondary)' }} />}
-                              onClick={() => handleEditSkill(skill)}
-                              style={{ borderRadius: 6 }}
-                            />
-                          </Tooltip>
-                          <Popconfirm
-                            title="Are you sure you want to delete this skill?"
-                            onConfirm={() => handleDeleteSkill(skill.id)}
-                            okText="Delete"
-                            cancelText="Cancel"
-                          >
-                            <Button
-                              type="text"
-                              size="small"
-                              danger
-                              icon={<DeleteOutlined />}
-                              style={{ borderRadius: 6 }}
-                            />
-                          </Popconfirm>
-                        </>
+                      {receipt.outcome === 'deny' && (
+                        <Alert
+                          type="error"
+                          showIcon
+                          message="权限管道拦截回执 (deny)"
+                          description={
+                            receipt.errorMessage ||
+                            receipt.rawResponse?.error?.message
+                          }
+                        />
                       )}
 
-                      <Button
-                        type="primary"
-                        size="small"
-                        icon={<PlayCircleOutlined />}
+                      {receipt.outcome === 'pending_approval' && (
+                        <Alert
+                          type="warning"
+                          showIcon
+                          message="高危操作挂起审批回执 (pending_approval)"
+                          description={
+                            <div>
+                              <div>
+                                {receipt.rawResponse?.result?.evaluation
+                                  ?.rationale ||
+                                  receipt.errorMessage ||
+                                  '该调用命中高危策略，已转入 Human-in-the-Loop 审批队列。'}
+                              </div>
+                              {receipt.rawResponse?.result?.approvalId && (
+                                <div
+                                  style={{
+                                    marginTop: 4,
+                                    fontFamily: 'monospace',
+                                    fontSize: 11.5,
+                                  }}
+                                >
+                                  approvalId:{' '}
+                                  {receipt.rawResponse.result.approvalId}
+                                </div>
+                              )}
+                            </div>
+                          }
+                        />
+                      )}
+
+                      {receipt.outcome === 'error' && (
+                        <Alert
+                          type="error"
+                          showIcon
+                          message="工具调用失败"
+                          description={receipt.errorMessage}
+                        />
+                      )}
+
+                      {formattedResultContent && (
+                        <div
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: 8,
+                            background: tokens.codeBg,
+                            border: `1px solid ${tokens.border}`,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              marginBottom: 6,
+                            }}
+                          >
+                            <Text
+                              strong
+                              style={{
+                                fontSize: 11.5,
+                                color: tokens.textSecondary,
+                              }}
+                            >
+                              返回内容 (result.content)
+                            </Text>
+                            <Button
+                              type="text"
+                              size="small"
+                              icon={<CopyOutlined />}
+                              onClick={() => {
+                                navigator.clipboard?.writeText(
+                                  formattedResultContent
+                                    .map((c) => c.text)
+                                    .join('\n'),
+                                );
+                                message.success('已复制返回内容');
+                              }}
+                            >
+                              复制
+                            </Button>
+                          </div>
+                          {formattedResultContent.map((c) => (
+                            <pre
+                              key={c.key}
+                              style={{
+                                margin: 0,
+                                fontSize: 12,
+                                fontFamily:
+                                  "'JetBrains Mono', ui-monospace, monospace",
+                                color: tokens.textPrimary,
+                                whiteSpace: 'pre-wrap',
+                                wordBreak: 'break-word',
+                                maxHeight: 240,
+                                overflowY: 'auto',
+                              }}
+                            >
+                              {c.text}
+                            </pre>
+                          ))}
+                        </div>
+                      )}
+
+                      <div
                         style={{
-                          background: 'linear-gradient(135deg, #4f46e5 0%, #0284c7 100%)',
-                          borderColor: 'transparent',
-                          color: '#ffffff',
-                          borderRadius: 6,
-                          fontWeight: 600,
-                          boxShadow: '0 0 10px rgba(79, 70, 229, 0.35)',
+                          padding: '10px 12px',
+                          borderRadius: 8,
+                          background: tokens.surfaceSecondary,
+                          border: `1px solid ${tokens.border}`,
                         }}
-                        onClick={() => handleLaunchInWorkbench(skill)}
                       >
-                        Run in Workbench
-                      </Button>
-                    </Space>
-                  </div>
-                </Card>
-              </Col>
-            );
-          })}
+                        <Text
+                          strong
+                          style={{
+                            fontSize: 11.5,
+                            color: tokens.textSecondary,
+                            display: 'block',
+                            marginBottom: 6,
+                          }}
+                        >
+                          原始 JSON-RPC 2.0 回执
+                        </Text>
+                        <pre
+                          style={{
+                            margin: 0,
+                            fontSize: 11.5,
+                            fontFamily:
+                              "'JetBrains Mono', ui-monospace, monospace",
+                            color: tokens.textSecondary,
+                            whiteSpace: 'pre-wrap',
+                            wordBreak: 'break-word',
+                            maxHeight: 200,
+                            overflowY: 'auto',
+                          }}
+                        >
+                          {JSON.stringify(receipt.rawResponse, null, 2)}
+                        </pre>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </Card>
+          </Col>
         </Row>
       )}
-
-      {/* ─── Custom Skill Editor Modal ──────────────────────────────────────── */}
-      <Modal
-        open={isEditorOpen}
-        onCancel={() => setIsEditorOpen(false)}
-        onOk={handleSubmitEditor}
-        okText={editingSkill ? 'Save Changes' : 'Create Now'}
-        cancelText="Cancel"
-        title={
-          <span style={{ color: 'var(--openarp-text-primary)', fontWeight: 700 }}>
-            {editingSkill ? `Edit Skill: ${editingSkill.name}` : 'Create Custom Enterprise Skill'}
-          </span>
-        }
-        width={680}
-        styles={{
-          content: {
-            background: 'var(--openarp-surface)',
-            border: '1px solid var(--openarp-border)',
-            boxShadow: isDark ? '0 20px 60px rgba(0, 0, 0, 0.8)' : '0 10px 30px rgba(0, 0, 0, 0.1)',
-          },
-        }}
-      >
-        <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
-          <Row gutter={16}>
-            <Col span={16}>
-              <Form.Item
-                name="name"
-                label={<span style={{ color: 'var(--openarp-text-primary)' }}>Skill Name</span>}
-                rules={[{ required: true, message: 'Please enter skill name' }]}
-              >
-                <Input placeholder="e.g. Expedited Direct Delivery Approval" />
-              </Form.Item>
-            </Col>
-            <Col span={8}>
-              <Form.Item
-                name="icon"
-                label={<span style={{ color: 'var(--openarp-text-primary)' }}>Skill Icon (Emoji)</span>}
-              >
-                <Select
-                  options={SUGGESTED_ICONS.map((i) => ({ value: i, label: `${i} Icon` }))}
-                />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item
-                name="command"
-                label={<span style={{ color: 'var(--openarp-text-primary)' }}>Slash Command (starts with /)</span>}
-                rules={[{ required: true, message: 'Please enter slash command' }]}
-              >
-                <Input placeholder="e.g. /rush-order" />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item
-                name="category"
-                label={<span style={{ color: 'var(--openarp-text-primary)' }}>Business Domain</span>}
-                rules={[{ required: true }]}
-              >
-                <Select
-                  options={[
-                    { value: 'sales', label: 'Sales' },
-                    { value: 'supply_chain', label: 'Supply Chain' },
-                    { value: 'finance', label: 'Finance' },
-                    { value: 'risk_control', label: 'Risk & Credit' },
-                    { value: 'general', label: 'General' },
-                  ]}
-                />
-              </Form.Item>
-            </Col>
-          </Row>
-
-          <Form.Item
-            name="description"
-            label={<span style={{ color: 'var(--openarp-text-primary)' }}>Description</span>}
-            rules={[{ required: true, message: 'Please describe the skill and its workflow scenario' }]}
-          >
-            <Input placeholder="e.g. Verifies whether special orders meet expedited lead time and cash discount terms" />
-          </Form.Item>
-
-          <Form.Item
-            name="promptTemplate"
-            label={
-              <Space>
-                <span style={{ color: 'var(--openarp-text-primary)' }}>Prompt Execution Template (supports {`{{variable}}`} placeholders)</span>
-              </Space>
-            }
-            rules={[{ required: true, message: 'Please enter prompt template' }]}
-          >
-            <TextArea
-              rows={4}
-              placeholder="e.g. Expedite order for customer [{{customer}}] with material [{{material}}] for [{{quantity}}] tons directly to site."
-            />
-          </Form.Item>
-
-          <Form.Item
-            name="actionType"
-            label={<span style={{ color: 'var(--openarp-text-primary)' }}>Mounted Action Contract</span>}
-          >
-            <Select
-              options={[
-                { value: 'create_sales_order', label: 'Generate Draft Sales Order (create_sales_order)' },
-                { value: 'create_purchase_order', label: 'Initiate SCM Procurement Sourcing (create_purchase_order)' },
-                { value: 'check_credit', label: 'Audit Customer Credit Risk (check_credit)' },
-                { value: 'reconcile_finance', label: 'Execute Financial Reconciliation (reconcile_finance)' },
-                { value: 'custom_flow', label: 'General Collaboration Flow (custom_flow)' },
-              ]}
-            />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      {/* ─── Sandbox Test Modal ─────────────────────────────────────────────── */}
-      <Modal
-        open={!!testingSkill}
-        onCancel={() => setTestingSkill(null)}
-        footer={null}
-        title={
-          <Space>
-            <ExperimentOutlined style={{ color: isDark ? '#38bdf8' : '#0284c7' }} />
-            <span style={{ color: 'var(--openarp-text-primary)', fontWeight: 700 }}>
-              Skill Sandbox Testing: {testingSkill?.name} ({testingSkill?.command})
-            </span>
-          </Space>
-        }
-        width={720}
-        styles={{
-          content: {
-            background: 'var(--openarp-surface)',
-            border: '1px solid var(--openarp-border)',
-            boxShadow: isDark ? '0 20px 60px rgba(0, 0, 0, 0.85)' : '0 10px 30px rgba(0, 0, 0, 0.1)',
-          },
-        }}
-      >
-        {testingSkill && (
-          <div style={{ marginTop: 16 }}>
-            <Paragraph style={{ color: 'var(--openarp-text-secondary)', fontSize: 13 }}>
-              {testingSkill.description}
-            </Paragraph>
-
-            <div
-              style={{
-                background: isDark ? 'rgba(15, 23, 42, 0.65)' : '#f8fafc',
-                border: '1px solid var(--openarp-border)',
-                borderRadius: 10,
-                padding: 16,
-                marginBottom: 16,
-              }}
-            >
-              <Text strong style={{ color: 'var(--openarp-text-primary)', display: 'block', marginBottom: 12 }}>
-                Simulate Dynamic Parameter Slots:
-              </Text>
-              <Row gutter={[12, 12]}>
-                {testingSkill.parameters && testingSkill.parameters.length > 0 ? (
-                  testingSkill.parameters.map((p) => (
-                    <Col span={12} key={p.name}>
-                      <div style={{ marginBottom: 4 }}>
-                        <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>{p.label} ({`{{${p.name}}}`}):</Text>
-                      </div>
-                      <Input
-                        value={testParamValues[p.name] || ''}
-                        onChange={(e) =>
-                          setTestParamValues((prev) => ({ ...prev, [p.name]: e.target.value }))
-                        }
-                        placeholder={String(p.defaultValue || '')}
-                      />
-                    </Col>
-                  ))
-                ) : (
-                  <Col span={24}>
-                    <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>No explicit slot parameters required for this skill; executes system intent directly.</Text>
-                  </Col>
-                )}
-              </Row>
-            </div>
-
-            <div
-              style={{
-                background: isDark ? 'rgba(2, 6, 23, 0.8)' : '#f8fafc',
-                border: isDark ? '1px solid rgba(56, 189, 248, 0.25)' : '1px solid var(--openarp-border)',
-                borderRadius: 10,
-                padding: 16,
-                marginBottom: 20,
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <Text strong style={{ color: isDark ? '#38bdf8' : '#0284c7', fontSize: 12 }}>
-                  Live Compiled Prompt Preview (Hydrated Natural Language):
-                </Text>
-                <Tag color="cyan" style={{ fontSize: 10 }}>READY</Tag>
-              </div>
-              <div
-                style={{
-                  fontFamily: 'monospace',
-                  fontSize: 13,
-                  color: isDark ? '#f1f5f9' : '#0f172a',
-                  background: isDark ? 'rgba(0, 0, 0, 0.4)' : '#ffffff',
-                  padding: '10px 12px',
-                  borderRadius: 6,
-                  border: '1px solid var(--openarp-border)',
-                  lineHeight: 1.6,
-                }}
-              >
-                {liveCompiledPrompt || 'No preview available'}
-              </div>
-            </div>
-
-            {sandboxOutput && (
-              <div
-                style={{
-                  background: isDark ? 'rgba(16, 185, 129, 0.08)' : '#f0fdf4',
-                  border: isDark ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid #bbf7d0',
-                  borderRadius: 10,
-                  padding: 16,
-                  marginBottom: 20,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                  <CheckCircleOutlined style={{ color: '#10b981' }} />
-                  <Text strong style={{ color: isDark ? '#34d399' : '#059669', fontSize: 12 }}>
-                    Real Agent Runtime Output:
-                  </Text>
-                </div>
-                <div
-                  style={{
-                    whiteSpace: 'pre-wrap',
-                    fontSize: 12.5,
-                    color: isDark ? '#e2e8f0' : '#1e293b',
-                    lineHeight: 1.6,
-                  }}
-                >
-                  {sandboxOutput}
-                </div>
-              </div>
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <Button onClick={() => setTestingSkill(null)}>Close Test</Button>
-              <Button
-                icon={<ExperimentOutlined />}
-                loading={isSandboxRunning}
-                onClick={handleRunSandbox}
-              >
-                Execute Sandbox Inference
-              </Button>
-              <Button
-                type="primary"
-                icon={<SendOutlined />}
-                style={{
-                  background: 'linear-gradient(135deg, #0284c7 0%, #2563eb 100%)',
-                  borderColor: 'transparent',
-                  fontWeight: 600,
-                }}
-                onClick={() => {
-                  setTestingSkill(null);
-                  handleLaunchInWorkbench(testingSkill);
-                }}
-              >
-                Send Instruction to Workbench
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
-
-      {/* ─── AI Skill Distiller Modal ───────────────────────────────────────── */}
-      <AiSkillDistillerModal
-        open={isAiDistillerOpen}
-        onClose={() => setIsAiDistillerOpen(false)}
-        allSessions={getStoredSessions()}
-        currentSession={getStoredSessions()[0]}
-        onSaveDistilledSkill={handleSaveDistilledSkill}
-      />
     </div>
   );
 }
+export default SkillsPage;

@@ -1,21 +1,57 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Card, Row, Col, Typography, Tag, Button, Space, Modal, Drawer,
-  Steps, Alert, Table, Badge, Tabs, Progress, Tooltip, message, Divider,
-  Form, Input, Select, Popconfirm, Radio, Switch, Segmented,
+  Row,
+  Col,
+  Typography,
+  Tag,
+  Button,
+  Space,
+  Input,
+  Alert,
+  Spin,
+  Empty,
+  Divider,
+  Select,
+  Tooltip,
+  Badge,
+  Collapse,
+  message,
 } from 'antd';
 import {
-  BranchesOutlined, CheckCircleOutlined, ExclamationCircleOutlined,
-  PlayCircleOutlined, RocketOutlined, SafetyCertificateOutlined,
-  CodeOutlined, DatabaseOutlined, ThunderboltOutlined, LinkOutlined,
-  PlusOutlined, ReloadOutlined, FileTextOutlined, EyeOutlined,
-  EditOutlined, DeleteOutlined, CopyOutlined, UndoOutlined,
-  PlusCircleOutlined, MinusCircleOutlined, DownloadOutlined, UploadOutlined,
+  DatabaseOutlined,
+  SyncOutlined,
+  CodeOutlined,
+  ThunderboltOutlined,
+  RocketOutlined,
+  SafetyCertificateOutlined,
+  WarningOutlined,
+  CloseCircleOutlined,
+  CheckCircleOutlined,
+  BranchesOutlined,
+  LinkOutlined,
+  KeyOutlined,
+  SearchOutlined,
+  ReloadOutlined,
+  PlusOutlined,
+  MinusOutlined,
+  ApiOutlined,
+  BulbOutlined,
 } from '@ant-design/icons';
-import { BlueprintAIStudio } from '../components/BlueprintAIStudio';
+import { useNavigate } from 'react-router-dom';
+import { useTheme } from '@openarp/client';
+import {
+  fusionFetch,
+  compileBlueprintDiff,
+  publishBlueprint,
+  askSemanticSql,
+  PERSONA_CHANGE_EVENT,
+  getActivePersona,
+} from '../services/fusionApi';
 
-const { Title, Text, Paragraph } = Typography;
+const { Title, Text } = Typography;
 const { TextArea } = Input;
+
+// ─── Preserved Shared Exports (referenced by BlueprintAIStudio.tsx) ──────────
 
 export interface BlueprintEntity {
   name: string;
@@ -69,1798 +105,1508 @@ export interface BlueprintItem {
   aiMetadata?: any;
 }
 
-const STORAGE_KEY = 'openarp_business_blueprints';
+// ─── Studio Compiler API Contract Types ──────────────────────────────────────
 
-const INITIAL_BLUEPRINTS: BlueprintItem[] = [
+export interface MdlColumn {
+  name: string;
+  type: string;
+  description?: string;
+  primaryKey?: boolean;
+  isPk?: boolean;
+  isFk?: boolean;
+  target?: string;
+  required?: boolean;
+}
+
+export interface MdlModel {
+  name: string;
+  tableReference?: string;
+  description?: string;
+  primaryKey?: string;
+  columns: MdlColumn[];
+}
+
+export interface MdlRelationship {
+  name: string;
+  models: string[];
+  joinType?: string;
+  condition?: string;
+  description?: string;
+}
+
+export interface MdlSchema {
+  version?: string;
+  models: MdlModel[];
+  relationships: MdlRelationship[];
+  metrics?: any[];
+  rules?: BlueprintRule[];
+}
+
+export interface ConstraintConflict {
+  ruleA: string;
+  ruleB: string;
+  conflictType: 'contradiction' | 'deadlock' | 'shadowed' | 'redundant' | string;
+  description: string;
+  severity: 'critical' | 'warning' | 'error' | string;
+  suggestedFix?: string;
+}
+
+export interface SemanticDriftReport {
+  hasDrift: boolean;
+  passed?: boolean;
+  blocking?: boolean;
+  droppedEntities?: string[];
+  weakenedRules?: Array<{ code: string; from: string; to: string; reason: string }>;
+  breakingFieldChanges?: Array<{ entity: string; field: string; issue: string }>;
+  warnings?: string[];
+  violations?: Array<{ type: string; message: string; severity: 'error' | 'warning' | string }>;
+  summary?: string;
+}
+
+export interface DiffLineItem {
+  type: 'add' | 'remove' | 'context' | 'hunk';
+  text: string;
+  scope?: string;
+}
+
+export interface CompileDiffResult {
+  compileId?: string;
+  blueprintCode?: string;
+  summary?: string;
+  diff?: Record<string, any>;
+  diffText?: string;
+  unifiedDiff?: string;
+  patch?: string;
+  diffLines?: DiffLineItem[];
+  compiledSpec?: {
+    entities?: BlueprintEntity[];
+    actions?: BlueprintAction[];
+    rules?: BlueprintRule[];
+  };
+  conflicts: ConstraintConflict[];
+  driftReport: SemanticDriftReport | null;
+}
+
+export interface PublishBlueprintResult {
+  version?: string;
+  provenanceHash?: string;
+  publishedAt?: string;
+  message?: string;
+  syncedModelsCount?: number;
+  activeRulesCount?: number;
+}
+
+// ─── Prompt Preset Chips (Editor Convenience Only, Zero Fake Results) ─────────
+
+const CONSTRAINT_INTENT_EXAMPLES = [
   {
-    id: 'bp-crm',
-    code: 'crm',
-    name: 'CRM Customer & Sales Credit Blueprint',
-    category: 'Sales & Customer',
-    version: '1.2.0',
-    status: 'published',
-    description: 'Standardizes customer master data, corporate credit limits, contacts, and profit margin monitoring metrics.',
-    dependencies: [],
-    entitiesCount: 3,
-    actionsCount: 3,
-    rulesCount: 2,
-    lastUpdated: '10 mins ago',
-    spec: {
-      entities: [
-        { name: 'customers', label: 'Customer Master', fields: 'id, name, credit_limit, margin_rate, risk_level' },
-        { name: 'contacts', label: 'Contact Table', fields: 'id, customer_id, name, phone, role' },
-        { name: 'opportunities', label: 'Sales Opportunities', fields: 'id, customer_id, amount, stage, expected_close' },
-      ],
-      actions: [
-        { name: 'analyze_customer_margin', label: 'Customer Margin Ad-hoc Analysis', type: 'readonly', riskLevel: 'low' },
-        { name: 'grant_credit', label: 'Special Credit Limit Grant', type: 'write_acid', riskLevel: 'high' },
-        { name: 'update_customer_status', label: 'Customer Risk Status Adjustment', type: 'write_acid', riskLevel: 'medium' },
-      ],
-      rules: [
-        { code: 'MAX_CREDIT_CAP_5M', desc: 'Single non-special customer maximum credit cap shall not exceed ¥5,000,000', severity: 'error' },
-        { code: 'LOW_MARGIN_RESTRICTION', desc: 'Customers with gross margins below 15% have special credit caps strictly limited to ¥4,000,000', severity: 'error' },
-      ],
-    },
+    label: '大额采购双签风控',
+    prompt: '对金额超过 ¥500,000 的采购订单强制触发财务总监审批，且评级低于 B 的供应商禁止自动放行。',
   },
   {
-    id: 'bp-scm',
-    code: 'scm',
-    name: 'SCM Supply Chain Procurement & Inventory Blueprint',
-    category: 'Supply Chain & Materials',
-    version: '1.1.0',
-    status: 'published',
-    description: 'Manages supplier ratings, raw material batches, safety inventory levels, and hedging lock-price actions.',
-    dependencies: ['crm'],
-    entitiesCount: 3,
-    actionsCount: 2,
-    rulesCount: 1,
-    lastUpdated: '2 hours ago',
-    spec: {
-      entities: [
-        { name: 'suppliers', label: 'Supplier Master', fields: 'id, code, name, category, rating, credit_days' },
-        { name: 'purchase_orders', label: 'Purchase Orders', fields: 'id, supplier_id, customer_id (Cross-blueprint ref), total_price, status' },
-        { name: 'customers', label: 'Customer Reference', fields: 'Reference source: crm.customers', isRef: true, refFrom: 'crm' },
-      ],
-      actions: [
-        { name: 'create_purchase_order', label: 'Initiate Centralized Purchase Order', type: 'write_acid', riskLevel: 'high' },
-        { name: 'simulate_price_impact', label: 'Commodity Material Price Hike Simulation', type: 'readonly', riskLevel: 'low' },
-      ],
-      rules: [
-        { code: 'SAFE_INVENTORY_FLOOR', desc: 'Strategic raw material minimum safety inventory shall not fall below 14 days of production capacity', severity: 'warning' },
-      ],
-    },
+    label: '低毛利授信封顶',
+    prompt: '客户近90天综合毛利率低于 15% 时，单笔信用授信上限严格限制在 ¥2,000,000 以内，并禁止特批覆盖。',
   },
   {
-    id: 'bp-finance',
-    code: 'finance',
-    name: 'Finance Risk Control & Ledger Blueprint',
-    category: 'Finance & Risk Control',
-    version: '0.9.0',
-    status: 'draft',
-    description: 'Covers enterprise AR/AP, cash pool reconciliation, automated ledger rules, and domain risk event streams.',
-    dependencies: ['crm', 'scm'],
-    entitiesCount: 3,
-    actionsCount: 2,
-    rulesCount: 2,
-    lastUpdated: 'Just now',
-    spec: {
-      entities: [
-        { name: 'receivables', label: 'Accounts Receivable Ledger', fields: 'id, customer_id (Ref from CRM), amount, due_date, status' },
-        { name: 'payables', label: 'Accounts Payable Ledger', fields: 'id, supplier_id (Ref from SCM), amount, payment_terms' },
-        { name: 'cash_journals', label: 'Cash Reconciliation Journal', fields: 'id, transaction_no, debit, credit, balance' },
-      ],
-      actions: [
-        { name: 'freeze_credit_account', label: 'Emergency High-Risk Account Freeze', type: 'write_acid', riskLevel: 'high' },
-        { name: 'auto_reconcile_journal', label: 'Host-to-Bank Journal Auto-Reconciliation', type: 'write_acid', riskLevel: 'medium' },
-      ],
-      rules: [
-        { code: 'MAX_ADVANCE_3M', desc: 'Cross-period advance financing amount shall not exceed ¥3,000,000 per transaction', severity: 'error' },
-        { code: 'CROSS_DOMAIN_CREDIT_SYNC', desc: 'Automatically trigger CRM customer credit revocation upon severe default', severity: 'warning' },
-      ],
-    },
+    label: '安全库存下限约束',
+    prompt: '核心物料可用库存低于 14 天产能消耗时，自动锁定高风险现货出库动作并生成应急补货提案。',
   },
 ];
 
-const PRESET_TEMPLATES: Record<string, Partial<BlueprintItem>> = {
-  wms: {
-    code: 'wms',
-    name: 'WMS Warehouse & Logistics Blueprint',
-    category: 'Supply Chain & Materials',
-    version: '1.0.0',
-    status: 'draft',
-    description: 'Manages warehouse storage locations, stocktaking, inbound/outbound shipments, and pallet tracking.',
-    dependencies: ['scm'],
-    spec: {
-      entities: [
-        { name: 'warehouse_bins', label: 'Storage Bin Master', fields: 'id, warehouse_id, zone_code, bin_code, max_weight, status' },
-        { name: 'inbound_shipments', label: 'Inbound Shipments', fields: 'id, po_id, supplier_id, status, arrival_time' },
-        { name: 'inventory_batches', label: 'Stock Batches', fields: 'id, sku_id, bin_id, quantity, expiry_date, lot_no' },
-      ],
-      actions: [
-        { name: 'trigger_reallocation', label: 'Automated Bin Reallocation', type: 'write_acid', riskLevel: 'medium' },
-        { name: 'dispatch_stocktaking', label: 'Dispatch Blind Stocktake Task', type: 'write_acid', riskLevel: 'low' },
-      ],
-      rules: [
-        { code: 'HAZMAT_SEPARATION_RULE', desc: 'Hazardous chemicals and standard inventory must not share identical storage zones', severity: 'error' },
-      ],
-    },
-  },
-  hr: {
-    code: 'hr',
-    name: 'HR Workforce & Org Hierarchy Blueprint',
-    category: 'Human Resources & Org',
-    version: '1.0.0',
-    status: 'draft',
-    description: 'Covers enterprise department tree, job positions, employee lifecycle, and monthly payroll budget allocations.',
-    dependencies: ['finance'],
-    spec: {
-      entities: [
-        { name: 'departments', label: 'Department Structure', fields: 'id, parent_id, name, head_employee_id, cost_center_id' },
-        { name: 'employees', label: 'Employee Master', fields: 'id, dept_id, name, email, job_title, hire_date, status' },
-        { name: 'payroll_runs', label: 'Payroll Calculations', fields: 'id, employee_id, month, base_salary, bonus, deductions, net_amount' },
-      ],
-      actions: [
-        { name: 'approve_payroll_batch', label: 'Approve Monthly Payroll Batch', type: 'write_acid', riskLevel: 'high' },
-        { name: 'sync_org_structure', label: 'Sync Directory to LDAP/SSO', type: 'readonly', riskLevel: 'low' },
-      ],
-      rules: [
-        { code: 'SALARY_HEADCOUNT_CAP', desc: 'Monthly dept payroll total shall not exceed 120% of quarterly budget allocation', severity: 'warning' },
-      ],
-    },
-  },
-};
+// ─── Unified REST Client Wrapper (delegates to fusionApi.ts) ────────────────
+
+async function fusionRequest<T = any>(path: string, options: RequestInit = {}): Promise<T> {
+  return fusionFetch<T>(path, options);
+}
+
+// ─── Diff Normalization Helper (Converts real backend diff to Git lines) ──────
+
+function buildGitDiffLines(result: CompileDiffResult | null): DiffLineItem[] {
+  if (!result) return [];
+
+  if (Array.isArray(result.diffLines) && result.diffLines.length > 0) {
+    return result.diffLines;
+  }
+
+  const rawPatch = result.diffText || result.unifiedDiff || result.patch;
+  if (typeof rawPatch === 'string' && rawPatch.trim().length > 0) {
+    return rawPatch.split('\n').map((line) => {
+      if (line.startsWith('@@')) return { type: 'hunk', text: line };
+      if (line.startsWith('+') && !line.startsWith('+++')) return { type: 'add', text: line.slice(1) };
+      if (line.startsWith('-') && !line.startsWith('---')) return { type: 'remove', text: line.slice(1) };
+      return { type: 'context', text: line };
+    });
+  }
+
+  const diff = result.diff;
+  if (!diff || typeof diff !== 'object') return [];
+
+  const lines: DiffLineItem[] = [];
+
+  if (Array.isArray(diff.removeRules) && diff.removeRules.length > 0) {
+    lines.push({ type: 'hunk', text: '@@ -rules (移除/替换旧约束) @@' });
+    diff.removeRules.forEach((r: any) => {
+      const text = typeof r === 'string' ? r : `${r.code}: ${r.desc || ''}`;
+      lines.push({ type: 'remove', text: `RULE ${text}` });
+    });
+  }
+
+  if (Array.isArray(diff.addRules) && diff.addRules.length > 0) {
+    lines.push({ type: 'hunk', text: '@@ +rules (新增/强化业务约束) @@' });
+    diff.addRules.forEach((r: any) => {
+      const expr = r.expression
+        ? ` [${r.expression.entity || '*'}.${r.expression.field} ${r.expression.operator} ${JSON.stringify(r.expression.value)}]`
+        : '';
+      lines.push({
+        type: 'add',
+        text: `RULE ${r.code} (${r.severity || 'error'}): ${r.desc || ''}${expr}`,
+      });
+    });
+  }
+
+  if (Array.isArray(diff.removeEntities) && diff.removeEntities.length > 0) {
+    lines.push({ type: 'hunk', text: '@@ -entities @@' });
+    diff.removeEntities.forEach((e: string) => lines.push({ type: 'remove', text: `ENTITY ${e}` }));
+  }
+
+  if (Array.isArray(diff.addEntities) && diff.addEntities.length > 0) {
+    lines.push({ type: 'hunk', text: '@@ +entities @@' });
+    diff.addEntities.forEach((e: any) => {
+      lines.push({ type: 'add', text: `ENTITY ${e.name} (${e.label || e.name})` });
+    });
+  }
+
+  if (Array.isArray(diff.modifyEntities) && diff.modifyEntities.length > 0) {
+    lines.push({ type: 'hunk', text: '@@ ~entities (字段增量变更) @@' });
+    diff.modifyEntities.forEach((mod: any) => {
+      (mod.removeFields || []).forEach((f: string) =>
+        lines.push({ type: 'remove', text: `${mod.name}.${f}` }),
+      );
+      (mod.addFields || []).forEach((f: any) =>
+        lines.push({ type: 'add', text: `${mod.name}.${f.name}: ${f.type}` }),
+      );
+    });
+  }
+
+  if (Array.isArray(diff.removeActions) && diff.removeActions.length > 0) {
+    lines.push({ type: 'hunk', text: '@@ -actions @@' });
+    diff.removeActions.forEach((a: string) => lines.push({ type: 'remove', text: `ACTION ${a}` }));
+  }
+
+  if (Array.isArray(diff.addActions) && diff.addActions.length > 0) {
+    lines.push({ type: 'hunk', text: '@@ +actions @@' });
+    diff.addActions.forEach((a: any) => {
+      lines.push({
+        type: 'add',
+        text: `ACTION ${a.name} [${a.riskLevel || 'medium'}] - ${a.label || a.description || ''}`,
+      });
+    });
+  }
+
+  // Generic added / removed / modified arrays if backend returns those keys
+  if (Array.isArray(diff.removed)) {
+    diff.removed.forEach((item: any) =>
+      lines.push({ type: 'remove', text: typeof item === 'string' ? item : JSON.stringify(item) }),
+    );
+  }
+  if (Array.isArray(diff.added)) {
+    diff.added.forEach((item: any) =>
+      lines.push({ type: 'add', text: typeof item === 'string' ? item : JSON.stringify(item) }),
+    );
+  }
+  if (Array.isArray(diff.modified)) {
+    diff.modified.forEach((item: any) => {
+      if (item && typeof item === 'object' && ('before' in item || 'after' in item)) {
+        if (item.before !== undefined) {
+          lines.push({ type: 'remove', text: `${item.key || item.code || 'constraint'}: ${JSON.stringify(item.before)}` });
+        }
+        if (item.after !== undefined) {
+          lines.push({ type: 'add', text: `${item.key || item.code || 'constraint'}: ${JSON.stringify(item.after)}` });
+        }
+      } else {
+        lines.push({ type: 'add', text: typeof item === 'string' ? item : JSON.stringify(item) });
+      }
+    });
+  }
+
+  if (lines.length === 0 && Object.keys(diff).length > 0) {
+    JSON.stringify(diff, null, 2)
+      .split('\n')
+      .forEach((line) => lines.push({ type: 'context', text: line }));
+  }
+
+  return lines;
+}
+
+// ─── Main BlueprintStudioPage Component ───────────────────────────────────────
 
 export function BlueprintStudioPage() {
-  const [blueprints, setBlueprints] = useState<BlueprintItem[]>(() => {
+  const navigate = useNavigate();
+  const { isDark } = useTheme();
+
+  // Left Panel: Real MDL Schema + DB Collections
+  const [schemaLoading, setSchemaLoading] = useState<boolean>(true);
+  const [syncingSchema, setSyncingSchema] = useState<boolean>(false);
+  const [schemaError, setSchemaError] = useState<string | null>(null);
+  const [mdlSchema, setMdlSchema] = useState<MdlSchema>({ models: [], relationships: [] });
+  const [collections, setCollections] = useState<any[]>([]);
+  const [selectedModelName, setSelectedModelName] = useState<string>('all');
+
+  // Semantic Ask Probe
+  const [semanticQuery, setSemanticQuery] = useState<string>('');
+  const [askingSemantic, setAskingSemantic] = useState<boolean>(false);
+  const [semanticResult, setSemanticResult] = useState<any>(null);
+
+  // Right Panel: Intent-Constraint Compiler
+  const [intentText, setIntentText] = useState<string>('');
+  const [compiling, setCompiling] = useState<boolean>(false);
+  const [compileError, setCompileError] = useState<string | null>(null);
+  const [compileResult, setCompileResult] = useState<CompileDiffResult | null>(null);
+
+  // Publish State
+  const [publishing, setPublishing] = useState<boolean>(false);
+  const [publishResult, setPublishResult] = useState<PublishBlueprintResult | null>(null);
+
+  const loadSchemaAndCollections = useCallback(async () => {
+    setSchemaLoading(true);
+    setSchemaError(null);
     try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      const [schemaRes, colRes] = await Promise.allSettled([
+        fusionRequest('/api/ai/semantic/mdl', { method: 'GET' }),
+        fusionRequest('/api/collections?pageSize=200', { method: 'GET' }),
+      ]);
+
+      if (schemaRes.status === 'fulfilled') {
+        const rawSchema = schemaRes.value?.data ?? schemaRes.value ?? {};
+        setMdlSchema({
+          version: rawSchema.version,
+          models: Array.isArray(rawSchema.models) ? rawSchema.models : [],
+          relationships: Array.isArray(rawSchema.relationships) ? rawSchema.relationships : [],
+          metrics: Array.isArray(rawSchema.metrics) ? rawSchema.metrics : [],
+          rules: Array.isArray(rawSchema.rules) ? rawSchema.rules : [],
+        });
+      } else {
+        setMdlSchema({ models: [], relationships: [] });
+        setSchemaError(schemaRes.reason?.message || '获取 MDL Schema 失败');
       }
-    } catch (e) {
-      console.warn('Failed to parse blueprints from localStorage, using initial defaults');
+
+      if (colRes.status === 'fulfilled') {
+        const list = colRes.value?.data ?? colRes.value ?? [];
+        setCollections(Array.isArray(list) ? list : []);
+      } else {
+        setCollections([]);
+      }
+    } finally {
+      setSchemaLoading(false);
     }
-    return INITIAL_BLUEPRINTS;
-  });
+  }, []);
 
-  const [selectedBlueprint, setSelectedBlueprint] = useState<BlueprintItem | null>(null);
-  const [validating, setValidating] = useState(false);
-  const [validationModalOpen, setValidationModalOpen] = useState(false);
-  const [validationProgress, setValidationProgress] = useState(0);
-  const [validationStep, setValidationStep] = useState(0);
-  const [validationResults, setValidationResults] = useState<Array<{ title: string; desc: string; status: 'finish' | 'process' | 'wait' | 'error' }>>([]);
-
-  const [mdlModalOpen, setMdlModalOpen] = useState(false);
-  const [exportedMdlContent, setExportedMdlContent] = useState('');
-
-  // Studio mode state
-  const [activeStudioMode, setActiveStudioMode] = useState<'ai-studio' | 'registry'>('ai-studio');
-  const [selectedForAI, setSelectedForAI] = useState<BlueprintItem | null>(null);
-
-  // Edit / Create Form Modal States
-  const [formModalOpen, setFormModalOpen] = useState(false);
-  const [formMode, setFormMode] = useState<'create' | 'edit'>('create');
-  const [activeFormTab, setActiveFormTab] = useState('basic');
-  const [rawJsonMode, setRawJsonMode] = useState(false);
-  const [rawJsonText, setRawJsonText] = useState('');
-  const [jsonError, setJsonError] = useState<string | null>(null);
-  const [form] = Form.useForm();
-
-  // Persist helper
-  const updateAndPersistBlueprints = (newBlueprints: BlueprintItem[]) => {
-    setBlueprints(newBlueprints);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(newBlueprints));
-    } catch (e) {
-      console.error('Failed to save blueprints to localStorage', e);
-    }
-  };
-
-  // Keep selected blueprint up to date when blueprint list changes
   useEffect(() => {
-    if (selectedBlueprint) {
-      const updated = blueprints.find((b) => b.id === selectedBlueprint.id);
-      if (updated) {
-        setSelectedBlueprint(updated);
+    loadSchemaAndCollections();
+  }, [loadSchemaAndCollections]);
+
+  // Reload MDL schema when ABAC Persona switches
+  useEffect(() => {
+    const onPersonaChange = () => {
+      loadSchemaAndCollections();
+    };
+    window.addEventListener(PERSONA_CHANGE_EVENT, onPersonaChange);
+    return () => window.removeEventListener(PERSONA_CHANGE_EVENT, onPersonaChange);
+  }, [loadSchemaAndCollections]);
+
+  const activePersona = getActivePersona();
+
+  // Unified entity list merging real MDL models + DB collections
+  const resolvedModels: MdlModel[] = useMemo(() => {
+    if (mdlSchema.models.length > 0) return mdlSchema.models;
+    return collections.map((c: any) => ({
+      name: c.name,
+      tableReference: c.tableName || c.name,
+      description: c.title || c.description || c.name,
+      primaryKey: 'id',
+      columns: Array.isArray(c.fields)
+        ? c.fields.map((f: any) => ({
+            name: f.name,
+            type: f.type || 'string',
+            description: f.uiSchema?.title || f.title,
+            primaryKey: Boolean(f.primaryKey || f.name === 'id'),
+            isFk: Boolean(f.target || f.foreignKey || ['belongsTo', 'hasOne', 'hasMany', 'belongsToMany'].includes(f.type)),
+            target: f.target,
+          }))
+        : [],
+    }));
+  }, [mdlSchema.models, collections]);
+
+  // Derived FK / relationship list from MDL relationships + collection relation fields
+  const resolvedRelationships: MdlRelationship[] = useMemo(() => {
+    if (mdlSchema.relationships.length > 0) return mdlSchema.relationships;
+    const inferred: MdlRelationship[] = [];
+    for (const c of collections) {
+      if (!Array.isArray(c.fields)) continue;
+      for (const f of c.fields) {
+        if (f.target && ['belongsTo', 'hasOne', 'hasMany', 'belongsToMany'].includes(f.type)) {
+          inferred.push({
+            name: `${c.name}_${f.name}`,
+            models: [c.name, f.target],
+            joinType: f.type,
+            condition: `${c.name}.${f.foreignKey || f.name} -> ${f.target}.id`,
+          });
+        }
       }
     }
-  }, [blueprints]);
+    return inferred;
+  }, [mdlSchema.relationships, collections]);
 
-  const handleExportMdl = (bp: BlueprintItem) => {
-    const mdl = {
-      version: 'wren-mdl-v1',
-      models: bp.spec.entities.map((e) => ({
-        name: e.name,
-        tableReference: e.name,
-        description: e.label,
-        primaryKey: 'id',
-        columns: Array.isArray(e.fields)
-          ? e.fields.map((f: any) => ({
-              name: f.name,
-              type: /amount|limit|rate|price|decimal|float|integer/i.test(f.type || f.name) ? 'number' : 'string',
-              description: f.label || f.name,
-            }))
-          : (typeof e.fields === 'string' ? e.fields : '').split(',').map((f) => {
-              const trimmed = f.trim();
-              return {
-                name: trimmed.split(' ')[0],
-                type: /amount|limit|rate|price|id|count|quantity/i.test(trimmed) ? 'number' : 'string',
-                description: trimmed,
-              };
-            }),
-      })),
-      relationships: [
-        {
-          name: `${bp.code}_PrimaryRelationship`,
-          models: [bp.spec.entities[0]?.name || 'orders', bp.spec.entities[1]?.name || 'customers'],
-          joinType: 'MANY_TO_ONE',
-          condition: `${bp.spec.entities[0]?.name || 'orders'}.customer_id = ${bp.spec.entities[1]?.name || 'customers'}.id`,
-          description: `Standard relationship link for ${bp.name}`,
-        },
-      ],
-      metrics: [
-        {
-          name: `${bp.code}_aggregate_metric`,
-          baseModel: bp.spec.entities[0]?.name || 'orders',
-          description: `Key executive metric for ${bp.name}`,
-          measure: { name: 'total_sum', operator: 'sum', field: 'amount' },
-          dimensions: ['status', 'created_at'],
-        },
-      ],
-    };
-    setExportedMdlContent(JSON.stringify(mdl, null, 2));
-    setMdlModalOpen(true);
-  };
-
-  const handleSyncToSemanticEngine = async (bp: BlueprintItem) => {
-    message.loading({ content: `Synchronizing [${bp.name}] to TypeScript Semantic SQL Engine...`, key: 'mdl_sync' });
+  // Sync MDL Schema from Database
+  const handleSyncFromDb = async () => {
+    setSyncingSchema(true);
     try {
-      const token = localStorage.getItem('openarp_token') || localStorage.getItem('token') || '';
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      const res = await fetch('/api/ai/semantic/sync', {
+      const res = await fusionRequest('/api/ai/semantic/sync', {
         method: 'POST',
-        headers,
-        body: JSON.stringify({ blueprint: bp }),
+        body: JSON.stringify({
+          source: 'database',
+          collections: collections.map((c) => c.name),
+        }),
       });
-      if (res.ok) {
-        message.success({
-          content: `✨ Blueprint [${bp.name}] successfully synchronized! Natural language queries and AI CRUD on this domain model are now active in Workbench.`,
-          key: 'mdl_sync',
-          duration: 4,
+      const data = res?.data ?? res;
+      if (data && Array.isArray(data.models)) {
+        setMdlSchema({
+          version: data.version,
+          models: data.models,
+          relationships: Array.isArray(data.relationships) ? data.relationships : [],
+          metrics: Array.isArray(data.metrics) ? data.metrics : [],
+          rules: Array.isArray(data.rules) ? data.rules : [],
         });
       } else {
-        const err = await res.json().catch(() => ({}));
-        message.error({
-          content: `Sync failed: ${err.errors?.[0]?.message || 'Server error'}`,
-          key: 'mdl_sync',
-          duration: 3,
-        });
+        await loadSchemaAndCollections();
       }
-    } catch (e: any) {
-      message.error({ content: `Sync error: ${e.message}`, key: 'mdl_sync' });
+      message.success(res?.message || '已从数据库同步最新 MDL Schema 与外键映射');
+    } catch (err: any) {
+      message.error(`同步 MDL Schema 失败: ${err.message}`);
+    } finally {
+      setSyncingSchema(false);
     }
   };
 
-  // Dynamic 5-stage cross-blueprint validation
-  const handleRunValidation = () => {
-    // 1. Entity collision check
-    const entityMap = new Map<string, string[]>();
-    blueprints.forEach((bp) => {
-      bp.spec.entities.forEach((ent) => {
-        if (!ent.isRef) {
-          const list = entityMap.get(ent.name) || [];
-          list.push(bp.code);
-          entityMap.set(ent.name, list);
-        }
-      });
-    });
-    const collisions = Array.from(entityMap.entries()).filter(([_, bps]) => bps.length > 1);
-
-    // 2. Cross-ref check
-    const bpCodes = new Set(blueprints.map((b) => b.code));
-    let brokenRefs = 0;
-    blueprints.forEach((bp) => {
-      bp.dependencies.forEach((dep) => {
-        if (!bpCodes.has(dep)) brokenRefs++;
-      });
-      bp.spec.entities.forEach((ent) => {
-        if (ent.isRef && ent.refFrom && !bpCodes.has(ent.refFrom)) brokenRefs++;
-      });
-    });
-
-    // 3. DAG cycle check
-    let hasCycle = false;
-    const visited = new Set<string>();
-    const recStack = new Set<string>();
-    const checkCycle = (curr: string): boolean => {
-      visited.add(curr);
-      recStack.add(curr);
-      const targetBp = blueprints.find((b) => b.code === curr);
-      if (targetBp) {
-        for (const dep of targetBp.dependencies) {
-          if (!visited.has(dep) && checkCycle(dep)) return true;
-          if (recStack.has(dep)) return true;
-        }
-      }
-      recStack.delete(curr);
-      return false;
-    };
-    for (const bp of blueprints) {
-      if (!visited.has(bp.code)) {
-        if (checkCycle(bp.code)) {
-          hasCycle = true;
-          break;
-        }
-      }
+  // Semantic Ask Probe
+  const handleSemanticAsk = async () => {
+    const q = semanticQuery.trim();
+    if (!q) {
+      message.warning('请输入要向当前 MDL 模型验证的自然语言语义问题');
+      return;
     }
-
-    // 4. Action uniqueness check
-    const actionMap = new Map<string, string[]>();
-    blueprints.forEach((bp) => {
-      bp.spec.actions.forEach((act) => {
-        const list = actionMap.get(act.name) || [];
-        list.push(bp.code);
-        actionMap.set(act.name, list);
-      });
-    });
-    const actionCollisions = Array.from(actionMap.entries()).filter(([_, bps]) => bps.length > 1);
-
-    // 5. Invariant rules check
-    const totalRules = blueprints.reduce((acc, cur) => acc + cur.spec.rules.length, 0);
-
-    const checks: Array<{ title: string; desc: string; status: 'finish' | 'process' | 'wait' | 'error' }> = [
-      {
-        title: 'Entity Collision Inspection',
-        desc: collisions.length === 0
-          ? `Zero unauthorized cross-blueprint duplicate entities found across ${blueprints.length} domain models.`
-          : `Warning: Duplicate entity definitions detected (${collisions.map(([e]) => e).join(', ')}). Consider unifying via Cross-Domain Reference.`,
-        status: collisions.length === 0 ? 'finish' : 'error',
-      },
-      {
-        title: 'Cross-Ref Integrity',
-        desc: brokenRefs === 0
-          ? 'All cross-blueprint upstream dependencies and foreign references are intact.'
-          : `Found ${brokenRefs} dangling dependencies pointing to non-existent blueprints.`,
-        status: brokenRefs === 0 ? 'finish' : 'error',
-      },
-      {
-        title: 'DAG Cycle Check',
-        desc: !hasCycle
-          ? `Topological sorting valid: zero circular deadlocks across domain dependency graphs.`
-          : 'Circular dependency cycle detected in blueprint dependency graph!',
-        status: !hasCycle ? 'finish' : 'error',
-      },
-      {
-        title: 'Action Contract Uniqueness',
-        desc: actionCollisions.length === 0
-          ? `${blueprints.reduce((acc, cur) => acc + cur.spec.actions.length, 0)} host action contracts registered with zero naming collisions.`
-          : `Conflicting action names detected (${actionCollisions.map(([a]) => a).join(', ')}).`,
-        status: actionCollisions.length === 0 ? 'finish' : 'error',
-      },
-      {
-        title: 'Deterministic Rules Consistency',
-        desc: `${totalRules} invariant safety constraints validated and verified for ACID execution rails.`,
-        status: 'finish',
-      },
-    ];
-
-    setValidationResults(checks);
-    setValidationModalOpen(true);
-    setValidating(true);
-    setValidationProgress(10);
-    setValidationStep(0);
-
-    const timer1 = setTimeout(() => { setValidationStep(1); setValidationProgress(35); }, 400);
-    const timer2 = setTimeout(() => { setValidationStep(2); setValidationProgress(60); }, 800);
-    const timer3 = setTimeout(() => { setValidationStep(3); setValidationProgress(85); }, 1200);
-    const timer4 = setTimeout(() => {
-      setValidationStep(4);
-      setValidationProgress(100);
-      setValidating(false);
-      message.success('5-Stage Cross-Blueprint Validation complete!');
-    }, 1600);
-
-    return () => {
-      clearTimeout(timer1);
-      clearTimeout(timer2);
-      clearTimeout(timer3);
-      clearTimeout(timer4);
-    };
-  };
-
-  // Open Create Modal
-  const handleOpenCreateModal = (presetKey?: string) => {
-    setFormMode('create');
-    setActiveFormTab('basic');
-    setRawJsonMode(false);
-    setJsonError(null);
-
-    const preset = presetKey ? PRESET_TEMPLATES[presetKey] : null;
-    const initialValues = preset || {
-      code: '',
-      name: '',
-      category: 'Sales & Customer',
-      version: '1.0.0',
-      status: 'draft',
-      description: '',
-      dependencies: [],
-      spec: {
-        entities: [{ name: '', label: '', fields: 'id, created_at, status' }],
-        actions: [{ name: '', label: '', type: 'write_acid', riskLevel: 'medium' }],
-        rules: [{ code: '', desc: '', severity: 'error' }],
-      },
-    };
-
-    form.setFieldsValue(initialValues);
-    setRawJsonText(JSON.stringify(initialValues.spec, null, 2));
-    setFormModalOpen(true);
-  };
-
-  // Open Edit Modal
-  const handleOpenEditModal = (bp: BlueprintItem) => {
-    setFormMode('edit');
-    setActiveFormTab('basic');
-    setRawJsonMode(false);
-    setJsonError(null);
-
-    form.setFieldsValue({
-      id: bp.id,
-      code: bp.code,
-      name: bp.name,
-      category: bp.category,
-      version: bp.version,
-      status: bp.status,
-      description: bp.description,
-      dependencies: bp.dependencies,
-      spec: {
-        entities: bp.spec.entities || [],
-        actions: bp.spec.actions || [],
-        rules: bp.spec.rules || [],
-      },
-    });
-
-    setRawJsonText(JSON.stringify(bp.spec, null, 2));
-    setFormModalOpen(true);
-  };
-
-  // Handle Form Submit
-  const handleFormSubmit = async () => {
+    setAskingSemantic(true);
+    setSemanticResult(null);
     try {
-      const values = await form.validateFields();
-      let finalSpec = values.spec;
-
-      if (rawJsonMode) {
-        try {
-          finalSpec = JSON.parse(rawJsonText);
-        } catch (e: any) {
-          setJsonError(`JSON Syntax Error: ${e.message}`);
-          setActiveFormTab('json');
-          return;
-        }
-      }
-
-      const entitiesList = finalSpec.entities || [];
-      const actionsList = finalSpec.actions || [];
-      const rulesList = finalSpec.rules || [];
-
-      if (formMode === 'create') {
-        // Check uniqueness of code
-        if (blueprints.some((b) => b.code.toLowerCase() === values.code.trim().toLowerCase())) {
-          message.error(`Blueprint code [${values.code}] already exists! Please choose a unique code.`);
-          setActiveFormTab('basic');
-          return;
-        }
-
-        const newBp: BlueprintItem = {
-          id: `bp-${values.code.trim().toLowerCase()}-${Date.now().toString().slice(-4)}`,
-          code: values.code.trim().toLowerCase(),
-          name: values.name.trim(),
-          category: values.category || 'Custom Domain',
-          version: values.version || '1.0.0',
-          status: values.status || 'draft',
-          description: values.description || '',
-          dependencies: values.dependencies || [],
-          entitiesCount: entitiesList.length,
-          actionsCount: actionsList.length,
-          rulesCount: rulesList.length,
-          lastUpdated: 'Created just now',
-          spec: {
-            entities: entitiesList,
-            actions: actionsList,
-            rules: rulesList,
-          },
-        };
-
-        const updated = [...blueprints, newBp];
-        updateAndPersistBlueprints(updated);
-        message.success(`Business Blueprint [${newBp.name}] created successfully!`);
-      } else {
-        // Edit mode
-        const bpId = values.id || selectedBlueprint?.id;
-        const updated = blueprints.map((b) => {
-          if (b.id === bpId) {
-            return {
-              ...b,
-              name: values.name.trim(),
-              code: values.code.trim().toLowerCase(),
-              category: values.category,
-              version: values.version,
-              status: values.status,
-              description: values.description,
-              dependencies: values.dependencies || [],
-              entitiesCount: entitiesList.length,
-              actionsCount: actionsList.length,
-              rulesCount: rulesList.length,
-              lastUpdated: 'Edited just now',
-              spec: {
-                entities: entitiesList,
-                actions: actionsList,
-                rules: rulesList,
-              },
-            };
-          }
-          return b;
-        });
-
-        updateAndPersistBlueprints(updated);
-        message.success(`Business Blueprint [${values.name}] updated successfully!`);
-      }
-
-      setFormModalOpen(false);
-    } catch (e) {
-      console.error('Validation failed', e);
+      const res = await askSemanticSql(q, true);
+      setSemanticResult(res?.data ?? res);
+    } catch (err: any) {
+      message.error(`语义验证失败: ${err.message}`);
+    } finally {
+      setAskingSemantic(false);
     }
   };
 
-  // Delete Blueprint
-  const handleDeleteBlueprint = (id: string) => {
-    const target = blueprints.find((b) => b.id === id);
-    if (!target) return;
-
-    // Check if others depend on it
-    const dependents = blueprints.filter((b) => b.dependencies.includes(target.code));
-    if (dependents.length > 0) {
-      message.error(
-        `Cannot delete [${target.name}]: Blueprint(s) [${dependents.map((d) => d.name).join(', ')}] depend on it!`
-      );
+  // Compile Diff via Constraint Compiler
+  const handleCompileDiff = async () => {
+    const trimmed = intentText.trim();
+    if (!trimmed) {
+      message.warning('请先输入自然语言业务约束规则或策略意图');
       return;
     }
 
-    const updated = blueprints.filter((b) => b.id === id);
-    updateAndPersistBlueprints(updated);
-    if (selectedBlueprint?.id === id) {
-      setSelectedBlueprint(null);
-    }
-    message.success(`Blueprint [${target.name}] deleted.`);
-  };
-
-  // Clone Blueprint
-  const handleCloneBlueprint = (bp: BlueprintItem) => {
-    const newCode = `${bp.code}_copy_${Date.now().toString().slice(-3)}`;
-    const cloned: BlueprintItem = {
-      ...bp,
-      id: `bp-${newCode}`,
-      code: newCode,
-      name: `${bp.name} (Copy)`,
-      status: 'draft',
-      lastUpdated: 'Cloned just now',
-    };
-    updateAndPersistBlueprints([...blueprints, cloned]);
-    message.success(`Cloned blueprint to [${cloned.name}]`);
-  };
-
-  // Publish a draft blueprint to published
-  const handlePublishBlueprint = (id: string) => {
-    const updated = blueprints.map((bp) => {
-      if (bp.id === id) {
-        return { ...bp, status: 'published' as const, lastUpdated: 'Published just now' };
+    setCompiling(true);
+    setCompileError(null);
+    setPublishResult(null);
+    try {
+      const res = await compileBlueprintDiff({
+        intent: trimmed,
+        currentBlueprint: {
+          code: selectedModelName !== 'all' ? selectedModelName : undefined,
+          schema: mdlSchema,
+          spec: {
+            entities: resolvedModels.map((m) => ({
+              name: m.name,
+              label: m.description || m.name,
+              fields: m.columns,
+            })),
+            rules: mdlSchema.rules || [],
+          },
+        },
+      });
+      const payload: any = res?.data ?? res ?? {};
+      const normalized: CompileDiffResult = {
+        compileId: payload.compileId,
+        blueprintCode: payload.blueprintCode || (selectedModelName !== 'all' ? selectedModelName : undefined),
+        summary: payload.summary,
+        diff: payload.diff,
+        diffText: payload.diffText,
+        unifiedDiff: payload.unifiedDiff,
+        patch: payload.patch,
+        diffLines: Array.isArray(payload.diffLines) ? payload.diffLines : undefined,
+        compiledSpec: payload.compiledSpec || payload.blueprint?.spec,
+        conflicts: Array.isArray(payload.conflicts) ? payload.conflicts : [],
+        driftReport: payload.driftReport || payload.driftCheck || payload.semanticDrift || null,
+      };
+      setCompileResult(normalized);
+      if (normalized.conflicts.length > 0) {
+        message.warning(`编译完成，但 ConstraintSolver 检测到 ${normalized.conflicts.length} 项约束冲突，已禁止热发布`);
+      } else {
+        message.success('约束编译 Diff 生成完成，ConstraintSolver 校验通过');
       }
-      return bp;
-    });
-    updateAndPersistBlueprints(updated);
-    setValidationModalOpen(false);
-    message.success('Congratulations! Blueprint successfully published as an active domain model.');
+    } catch (err: any) {
+      setCompileError(err?.message || '编译 Diff 失败');
+      setCompileResult(null);
+    } finally {
+      setCompiling(false);
+    }
   };
 
-  // Reset to initial defaults
-  const handleResetDefaults = () => {
-    updateAndPersistBlueprints(INITIAL_BLUEPRINTS);
-    setSelectedBlueprint(null);
-    message.info('Business Blueprints reset to default initial state.');
+  // Hot Publish compiled blueprint diff
+  const handleHotPublish = async () => {
+    if (!compileResult) return;
+    if (compileResult.conflicts.length > 0) {
+      message.error('存在未解决的约束冲突，禁止热发布');
+      return;
+    }
+
+    setPublishing(true);
+    try {
+      const res = await publishBlueprint({
+        compileId: compileResult.compileId,
+        blueprintCode: compileResult.blueprintCode,
+        diff: compileResult.diff,
+        compiledSpec: compileResult.compiledSpec,
+        intent: intentText.trim(),
+      });
+      const payload: any = res?.data ?? res ?? {};
+      setPublishResult({
+        version: payload.version,
+        provenanceHash: payload.provenanceHash || payload.hash,
+        publishedAt: payload.publishedAt,
+        message: payload.message || '增量编译并热发布成功',
+        syncedModelsCount: payload.syncedModelsCount,
+        activeRulesCount: payload.activeRulesCount,
+      });
+      message.success('增量编译并热发布成功！已刷新最新 MDL Schema');
+      await loadSchemaAndCollections();
+    } catch (err: any) {
+      message.error(`热发布失败: ${err.message}`);
+    } finally {
+      setPublishing(false);
+    }
   };
+
+  const gitDiffLines = useMemo(() => buildGitDiffLines(compileResult), [compileResult]);
+
+  const conflicts = compileResult?.conflicts || [];
+  const driftReport = compileResult?.driftReport || null;
+  const hasBlockingDrift = Boolean(
+    driftReport && (driftReport.passed === false || driftReport.blocking === true),
+  );
+  const canPublish = Boolean(
+    compileResult && conflicts.length === 0 && !hasBlockingDrift,
+  );
+
+  // Theme-aware Git Diff colors
+  const diffColors = useMemo(
+    () => ({
+      addBg: isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(16, 185, 129, 0.10)',
+      addText: isDark ? '#34d399' : '#047857',
+      removeBg: isDark ? 'rgba(239, 68, 68, 0.14)' : 'rgba(239, 68, 68, 0.10)',
+      removeText: isDark ? '#f87171' : '#b91c1c',
+      hunkBg: isDark ? 'rgba(59, 130, 246, 0.12)' : 'rgba(37, 99, 235, 0.08)',
+      hunkText: isDark ? '#60a5fa' : '#1d4ed8',
+    }),
+    [isDark],
+  );
 
   return (
-    <div className="openarp-page-container" style={{ minHeight: '100%', background: 'var(--openarp-bg)', color: 'var(--openarp-text-primary)', padding: '24px 32px' }}>
-      {/* Header Banner */}
-      <div style={{ marginBottom: 28, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
+    <div
+      style={{
+        minHeight: 'calc(100vh - 104px)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 14,
+        color: 'var(--openarp-text-primary)',
+      }}
+    >
+      {/* ─── Compiler Top Header ─────────────────────────────────────────── */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 12,
+        }}
+      >
         <div>
-          <Space align="center" style={{ marginBottom: 6 }}>
-            <span style={{ fontSize: 28 }}>📐</span>
-            <Title level={3} style={{ margin: 0, color: 'var(--openarp-text-primary)', fontWeight: 700 }}>
-              Business Blueprint Studio
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <Title level={4} style={{ margin: 0, color: 'var(--openarp-text-primary)' }}>
+              隐形架构师蓝图编译器 (Blueprint Compiler Studio)
             </Title>
-            <Tag color="purple" style={{ borderRadius: 6, padding: '2px 8px', fontSize: 11, fontWeight: 600 }}>
-              Unified Domain Semantic Graph
+            <Tag color="geekblue" style={{ margin: 0, borderRadius: 4 }}>
+              Intent-to-Constraint Compiler
             </Tag>
-          </Space>
-          <Paragraph style={{ color: 'var(--openarp-text-secondary)', margin: 0, fontSize: 13, maxWidth: 860 }}>
-            Moving beyond isolated low-code apps, OpenARP is powered by <strong>Multi-Domain Blueprints</strong> as its core digital semantic foundation. Blueprints encapsulate entity definitions, action contracts, and invariant rules, performing 5-stage cross-validation upon save to drive the Agent Harness and Generative UI.
-          </Paragraph>
+            <Tag color="purple" style={{ margin: 0, borderRadius: 4, textTransform: 'uppercase' }}>
+              Persona: {activePersona}
+            </Tag>
+            {mdlSchema.version && (
+              <Tag style={{ margin: 0, fontFamily: 'monospace', fontSize: 11 }}>
+                {mdlSchema.version}
+              </Tag>
+            )}
+          </div>
+          <Text style={{ fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
+            面向实施顾问与架构师的语义约束编译器：同步真实数据库 MDL 本体、自然语言编译 Git Diff、形式化求解冲突并热发布
+          </Text>
         </div>
 
         <Space wrap>
           <Button
-            type="primary"
-            icon={<SafetyCertificateOutlined />}
-            size="middle"
-            onClick={handleRunValidation}
-            style={{
-              background: 'var(--openarp-primary)',
-              borderColor: 'var(--openarp-primary)',
-              borderRadius: 6,
-              fontWeight: 600,
-            }}
-          >
-            Run 5-Stage Cross-Blueprint Validation
-          </Button>
-
-          <Button
-            icon={<ThunderboltOutlined />}
-            type="primary"
-            size="middle"
-            style={{
-              background: 'linear-gradient(90deg, #4f46e5 0%, #7c3aed 100%)',
-              borderColor: '#4f46e5',
-              borderRadius: 6,
-              fontWeight: 600,
-              boxShadow: '0 2px 6px rgba(79, 70, 229, 0.25)',
-            }}
-            onClick={() => {
-              setSelectedForAI(null);
-              setActiveStudioMode('ai-studio');
-            }}
-          >
-            ✨ AI 自然语言新建蓝图
-          </Button>
-
-          <Button
-            icon={<PlusOutlined />}
-            size="middle"
+            icon={<ReloadOutlined />}
+            loading={schemaLoading}
+            onClick={loadSchemaAndCollections}
             style={{ borderRadius: 6 }}
-            onClick={() => handleOpenCreateModal()}
           >
-            高级表单新建
+            刷新 MDL
           </Button>
-
-          <Popconfirm
-            title="Reset to Demo Defaults"
-            description="Revert all blueprints back to original factory presets (CRM, SCM, Finance)? Any custom blueprints will be reset."
-            onConfirm={handleResetDefaults}
-            okText="Confirm Reset"
-            cancelText="Cancel"
-            okButtonProps={{ danger: true }}
+          <Button
+            type="primary"
+            ghost
+            icon={<SyncOutlined spin={syncingSchema} />}
+            loading={syncingSchema}
+            onClick={handleSyncFromDb}
+            style={{ borderRadius: 6 }}
           >
-            <Button
-              icon={<UndoOutlined />}
-              size="middle"
-              style={{ borderRadius: 6 }}
-            >
-              Reset Defaults
-            </Button>
-          </Popconfirm>
+            从数据库同步 MDL Schema
+          </Button>
         </Space>
       </div>
 
-      {/* Studio Mode Segmented Switcher */}
-      <div style={{ marginBottom: 24, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-        <Segmented
-          size="large"
-          value={activeStudioMode}
-          onChange={(val) => setActiveStudioMode(val as 'ai-studio' | 'registry')}
-          options={[
-            {
-              label: (
-                <Space style={{ padding: '4px 14px' }}>
-                  <span style={{ fontSize: 16 }}>✨</span>
-                  <span style={{ fontWeight: 600 }}>AI 自然语言编写工作室 (Natural Language Studio)</span>
-                  <Tag color="cyan" style={{ margin: 0, borderRadius: 4, fontSize: 10 }}>推荐</Tag>
-                </Space>
-              ),
-              value: 'ai-studio',
-            },
-            {
-              label: (
-                <Space style={{ padding: '4px 14px' }}>
-                  <span style={{ fontSize: 16 }}>📚</span>
-                  <span style={{ fontWeight: 600 }}>领域蓝图资产库 (Blueprint Registry)</span>
-                  <Badge count={blueprints.length} style={{ backgroundColor: 'var(--openarp-primary)' }} />
-                </Space>
-              ),
-              value: 'registry',
-            },
-          ]}
-          style={{
-            background: 'var(--openarp-surface)',
-            border: '1px solid var(--openarp-border)',
-            padding: 4,
-            borderRadius: 8,
-          }}
-        />
-
-        {activeStudioMode === 'registry' && (
-          <Button
-            type="primary"
-            icon={<ThunderboltOutlined />}
-            onClick={() => {
-              setSelectedForAI(null);
-              setActiveStudioMode('ai-studio');
-            }}
+      {/* ─── Dual-Panel Compiler Workspace ───────────────────────────────── */}
+      <Row gutter={[16, 16]} style={{ flex: 1 }}>
+        {/* ══ LEFT PANEL: Real MDL Schema & Foreign Key Explorer ═══════════ */}
+        <Col xs={24} lg={10}>
+          <div
             style={{
-              background: 'linear-gradient(90deg, #4f46e5 0%, #7c3aed 100%)',
-              borderColor: '#4f46e5',
-              borderRadius: 6,
-              fontWeight: 600,
+              height: '100%',
+              minHeight: 620,
+              background: 'var(--openarp-surface)',
+              border: '1px solid var(--openarp-border)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
             }}
           >
-            ✨ 切换到自然语言编写模式
-          </Button>
-        )}
-      </div>
-
-      {activeStudioMode === 'ai-studio' ? (
-        <BlueprintAIStudio
-          blueprints={blueprints}
-          initialBlueprint={selectedForAI}
-          onSaveBlueprint={(bp) => {
-            const existingIdx = blueprints.findIndex((b) => b.id === bp.id || b.code === bp.code);
-            let updatedList: BlueprintItem[];
-            if (existingIdx !== -1) {
-              updatedList = [...blueprints];
-              updatedList[existingIdx] = { ...bp, lastUpdated: 'Saved just now' };
-            } else {
-              updatedList = [bp, ...blueprints];
-            }
-            updateAndPersistBlueprints(updatedList);
-            message.success(`✅ 蓝图【${bp.name}】已成功持久化至系统资产库！可在"领域蓝图资产库"查看或部署。`);
-          }}
-          onOpenFineTune={(bp) => handleOpenEditModal(bp)}
-          onSyncToSemanticEngine={handleSyncToSemanticEngine}
-          onExportMdl={handleExportMdl}
-        />
-      ) : (
-        <>
-          {/* Blueprint Statistics Bar */}
-          <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-            <Col xs={24} sm={12} md={6}>
-              <div style={{ background: 'var(--openarp-surface)', border: '1px solid var(--openarp-border)', borderRadius: 8, padding: '16px 18px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-                <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>Total Business Blueprints</Text>
-                <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--openarp-text-primary)', marginTop: 4 }}>
-                  {blueprints.length} <span style={{ fontSize: 13, fontWeight: 500, color: '#10b981' }}>({blueprints.filter(b => b.status === 'published').length} Active)</span>
-                </div>
-              </div>
-            </Col>
-            <Col xs={24} sm={12} md={6}>
-              <div style={{ background: 'var(--openarp-surface)', border: '1px solid var(--openarp-border)', borderRadius: 8, padding: '16px 18px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-                <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>Managed Domain Entities</Text>
-                <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--openarp-primary)', marginTop: 4 }}>
-                  {blueprints.reduce((acc, cur) => acc + (cur.spec.entities?.length || 0), 0)} <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--openarp-text-tertiary)' }}>DDL Aligned</span>
-                </div>
-              </div>
-            </Col>
-            <Col xs={24} sm={12} md={6}>
-              <div style={{ background: 'var(--openarp-surface)', border: '1px solid var(--openarp-border)', borderRadius: 8, padding: '16px 18px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-                <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>Host Tools Action Contracts</Text>
-                <div style={{ fontSize: 24, fontWeight: 700, color: '#8b5cf6', marginTop: 4 }}>
-                  {blueprints.reduce((acc, cur) => acc + (cur.spec.actions?.length || 0), 0)} <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--openarp-text-tertiary)' }}>Harness Ready</span>
-                </div>
-              </div>
-            </Col>
-            <Col xs={24} sm={12} md={6}>
-              <div style={{ background: 'var(--openarp-surface)', border: '1px solid var(--openarp-border)', borderRadius: 8, padding: '16px 18px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-                <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>Deterministic Rules Defenses</Text>
-                <div style={{ fontSize: 24, fontWeight: 700, color: '#10b981', marginTop: 4 }}>
-                  {blueprints.reduce((acc, cur) => acc + (cur.spec.rules?.length || 0), 0)} <span style={{ fontSize: 12, fontWeight: 400, color: '#10b981' }}>ACID Guaranteed</span>
-                </div>
-              </div>
-            </Col>
-          </Row>
-
-      {/* Blueprint Grid Cards */}
-      <Row gutter={[20, 20]}>
-        {blueprints.map((bp) => {
-          const isPublished = bp.status === 'published';
-          return (
-            <Col xs={24} lg={12} key={bp.id}>
-              <Card
-                style={{
-                  background: 'var(--openarp-surface)',
-                  border: isPublished ? '1px solid var(--openarp-border)' : '1px dashed var(--openarp-border)',
-                  borderRadius: 8,
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-                  overflow: 'hidden',
-                }}
-                bodyStyle={{ padding: 20 }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
-                  <div>
-                    <Space size={8}>
-                      <span style={{ fontSize: 20 }}>
-                        {bp.code === 'crm' ? '💼' : bp.code === 'scm' ? '🚢' : bp.code === 'finance' ? '💳' : bp.code === 'wms' ? '📦' : bp.code === 'hr' ? '👥' : '🧩'}
-                      </span>
-                      <Text style={{ fontSize: 16, fontWeight: 700, color: 'var(--openarp-text-primary)' }}>{bp.name}</Text>
-                      <Tag style={{ background: 'var(--openarp-surface-secondary)', border: '1px solid var(--openarp-border-subtle)', color: 'var(--openarp-text-secondary)', fontSize: 11 }}>
-                        v{bp.version}
-                      </Tag>
-                    </Space>
-                    <div style={{ color: 'var(--openarp-text-tertiary)', fontSize: 12, marginTop: 4 }}>
-                      Code: <code style={{ color: 'var(--openarp-primary)', background: 'var(--openarp-surface-secondary)', padding: '2px 6px', borderRadius: 4 }}>{bp.code}</code> · Domain: {bp.category}
-                    </div>
-                  </div>
-
-                  <Tag
-                    color={isPublished ? 'success' : 'warning'}
-                    style={{
-                      borderRadius: 6,
-                      padding: '2px 8px',
-                      fontSize: 11,
-                      fontWeight: 600,
-                    }}
-                  >
-                    {isPublished ? '● Active (Published)' : '○ Draft Pending'}
-                  </Tag>
-                </div>
-
-                <Paragraph style={{ color: 'var(--openarp-text-secondary)', fontSize: 13, marginBottom: 18, minHeight: 38 }}>
-                  {bp.description}
-                </Paragraph>
-
-                {/* Relational Dependencies */}
-                <div style={{ background: 'var(--openarp-surface-secondary)', border: '1px solid var(--openarp-border-subtle)', borderRadius: 6, padding: '10px 14px', marginBottom: 18 }}>
-                  <div style={{ fontSize: 12, color: 'var(--openarp-text-secondary)', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                    <LinkOutlined style={{ color: 'var(--openarp-primary)' }} />
-                    <span>Cross-Blueprint References & Dependencies:</span>
-                  </div>
-                  {bp.dependencies && bp.dependencies.length > 0 ? (
-                    <Space size={6} wrap>
-                      {bp.dependencies.map((dep) => (
-                        <Tag key={dep} color="blue" style={{ borderRadius: 6, fontSize: 11, margin: 0 }}>
-                          Upstream: @blueprint/{dep}
-                        </Tag>
-                      ))}
-                    </Space>
-                  ) : (
-                    <Text style={{ fontSize: 12, color: 'var(--openarp-text-tertiary)' }}>Core foundation blueprint with zero upstream dependencies</Text>
-                  )}
-                </div>
-
-                {/* Metrics Badges */}
-                <Row gutter={12} style={{ marginBottom: 18 }}>
-                  <Col span={8}>
-                    <div style={{ textAlign: 'center', background: 'var(--openarp-surface-secondary)', border: '1px solid var(--openarp-border-subtle)', borderRadius: 6, padding: '8px 0' }}>
-                      <div style={{ color: 'var(--openarp-primary)', fontWeight: 700, fontSize: 16 }}>{bp.spec.entities?.length || 0}</div>
-                      <div style={{ color: 'var(--openarp-text-secondary)', fontSize: 11 }}>Entities</div>
-                    </div>
-                  </Col>
-                  <Col span={8}>
-                    <div style={{ textAlign: 'center', background: 'var(--openarp-surface-secondary)', border: '1px solid var(--openarp-border-subtle)', borderRadius: 6, padding: '8px 0' }}>
-                      <div style={{ color: '#8b5cf6', fontWeight: 700, fontSize: 16 }}>{bp.spec.actions?.length || 0}</div>
-                      <div style={{ color: 'var(--openarp-text-secondary)', fontSize: 11 }}>Actions</div>
-                    </div>
-                  </Col>
-                  <Col span={8}>
-                    <div style={{ textAlign: 'center', background: 'var(--openarp-surface-secondary)', border: '1px solid var(--openarp-border-subtle)', borderRadius: 6, padding: '8px 0' }}>
-                      <div style={{ color: '#10b981', fontWeight: 700, fontSize: 16 }}>{bp.spec.rules?.length || 0}</div>
-                      <div style={{ color: 'var(--openarp-text-secondary)', fontSize: 11 }}>Rules</div>
-                    </div>
-                  </Col>
-                </Row>
-
-                {/* Footer Actions */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--openarp-border-subtle)', paddingTop: 14 }}>
-                  <Text style={{ color: 'var(--openarp-text-tertiary)', fontSize: 12 }}>Last Updated: {bp.lastUpdated}</Text>
-                  <Space>
-                    <Button
-                      size="small"
-                      icon={<EyeOutlined />}
-                      onClick={() => setSelectedBlueprint(bp)}
-                    >
-                      Inspect Specs
-                    </Button>
-
-                    <Tooltip title="在自然语言 AI 模式下对话迭代">
-                      <Button
-                        size="small"
-                        icon={<ThunderboltOutlined />}
-                        style={{ color: '#7c3aed', borderColor: '#c4b5fd' }}
-                        onClick={() => {
-                          setSelectedForAI(bp);
-                          setActiveStudioMode('ai-studio');
-                          message.info(`已将【${bp.name}】载入自然语言工作台进行迭代`);
-                        }}
-                      >
-                        AI 迭代
-                      </Button>
-                    </Tooltip>
-
-                    <Button
-                      size="small"
-                      type="primary"
-                      icon={<EditOutlined />}
-                      style={{ background: 'var(--openarp-primary)', borderColor: 'var(--openarp-primary)' }}
-                      onClick={() => handleOpenEditModal(bp)}
-                    >
-                      Edit
-                    </Button>
-
-                    <Tooltip title="Clone blueprint">
-                      <Button
-                        size="small"
-                        icon={<CopyOutlined />}
-                        onClick={() => handleCloneBlueprint(bp)}
-                      />
-                    </Tooltip>
-
-                    <Popconfirm
-                      title="Delete Blueprint"
-                      description={`Are you sure you want to delete blueprint [${bp.name}]?`}
-                      onConfirm={() => handleDeleteBlueprint(bp.id)}
-                      okText="Delete"
-                      cancelText="Cancel"
-                      okButtonProps={{ danger: true }}
-                    >
-                      <Button
-                        size="small"
-                        danger
-                        icon={<DeleteOutlined />}
-                      />
-                    </Popconfirm>
-
-                    {!isPublished ? (
-                      <Button
-                        size="small"
-                        type="primary"
-                        icon={<RocketOutlined />}
-                        style={{ background: '#10b981', borderColor: '#10b981' }}
-                        onClick={() => handlePublishBlueprint(bp.id)}
-                      >
-                        Publish Now
-                      </Button>
-                    ) : null}
-                  </Space>
-                </div>
-              </Card>
-            </Col>
-          );
-        })}
-      </Row>
-      </>
-      )}
-
-      {/* Cross-Blueprint Validation Modal */}
-      <Modal
-        title={
-          <Space>
-            <SafetyCertificateOutlined style={{ color: 'var(--openarp-primary)' }} />
-            <span>5-Stage Cross-Blueprint Pre-Flight Validator</span>
-          </Space>
-        }
-        open={validationModalOpen}
-        footer={[
-          <Button key="close" onClick={() => setValidationModalOpen(false)}>
-            Close
-          </Button>,
-          !validating && blueprints.some((b) => b.status === 'draft') ? (
-            <Button
-              key="publish-all"
-              type="primary"
-              style={{ background: '#10b981', borderColor: '#10b981' }}
-              onClick={() => {
-                const draft = blueprints.find((b) => b.status === 'draft');
-                if (draft) handlePublishBlueprint(draft.id);
+            {/* Left Panel Header */}
+            <div
+              style={{
+                padding: '12px 16px',
+                background: 'var(--openarp-surface-secondary)',
+                borderBottom: '1px solid var(--openarp-border)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
               }}
             >
-              Validation Passed: Confirm Publication
-            </Button>
-          ) : null,
-        ]}
-        onCancel={() => setValidationModalOpen(false)}
-        width={720}
-      >
-        <div style={{ padding: '12px 0' }}>
-          <Alert
-            message="Dynamic Graph & Constraint Verification"
-            description="Analyzing foreign keys, action uniqueness, invariant rule consistency, and DAG dependency order across active domain blueprints."
-            type="info"
-            showIcon
-            style={{ marginBottom: 20 }}
-          />
+              <Space size={8}>
+                <DatabaseOutlined style={{ color: 'var(--openarp-primary)' }} />
+                <Text strong style={{ fontSize: 13 }}>
+                  真实 MDL 本体与数据库集合
+                </Text>
+                <Badge
+                  count={resolvedModels.length}
+                  showZero
+                  style={{ backgroundColor: 'var(--openarp-primary)' }}
+                />
+              </Space>
+              <Tag style={{ margin: 0, fontSize: 11 }}>
+                外键关系 {resolvedRelationships.length} 条
+              </Tag>
+            </div>
 
-          <Progress percent={validationProgress} status={validating ? 'active' : 'success'} strokeColor="var(--openarp-primary)" style={{ marginBottom: 20 }} />
+            {/* Left Panel Body */}
+            <div
+              style={{
+                flex: 1,
+                padding: 14,
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 12,
+              }}
+            >
+              {schemaError && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  message="MDL Schema 加载提示"
+                  description={schemaError}
+                  action={
+                    <Button size="small" onClick={loadSchemaAndCollections}>
+                      重试
+                    </Button>
+                  }
+                />
+              )}
 
-          <Steps
-            direction="vertical"
-            current={validationStep}
-            items={validationResults.map((check, idx) => ({
-              title: (
-                <span style={{ fontWeight: 600, color: idx <= validationStep ? 'var(--openarp-text-primary)' : 'var(--openarp-text-tertiary)' }}>
-                  {check.title}
-                </span>
-              ),
-              description: (
-                <span style={{ color: idx <= validationStep ? 'var(--openarp-text-secondary)' : 'var(--openarp-text-tertiary)' }}>
-                  {idx <= validationStep ? check.desc : 'Queued for validation...'}
-                </span>
-              ),
-              status: idx < validationStep || !validating ? check.status : idx === validationStep ? 'process' : 'wait',
-            }))}
-          />
-        </div>
-      </Modal>
+              {schemaLoading ? (
+                <div style={{ padding: 48, textAlign: 'center' }}>
+                  <Spin />
+                  <div style={{ marginTop: 10, fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
+                    正在拉取 /api/ai/semantic/schema 与 /api/collections...
+                  </div>
+                </div>
+              ) : resolvedModels.length === 0 ? (
+                <div style={{ padding: '40px 16px', textAlign: 'center' }}>
+                  <Empty
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                    description={
+                      <div>
+                        <Text strong style={{ display: 'block', marginBottom: 6 }}>
+                          暂无已同步的 MDL 实体模型
+                        </Text>
+                        <Text style={{ fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
+                          当前数据库集合或语义引擎尚无实体定义，请先从数据库同步 MDL Schema 或前往数据源接入。
+                        </Text>
+                      </div>
+                    }
+                  >
+                    <Space wrap>
+                      <Button
+                        type="primary"
+                        icon={<SyncOutlined />}
+                        loading={syncingSchema}
+                        onClick={handleSyncFromDb}
+                      >
+                        从数据库同步 MDL Schema
+                      </Button>
+                      <Button
+                        icon={<ApiOutlined />}
+                        onClick={() => navigate('/admin/data-sources')}
+                      >
+                        前往配置数据源
+                      </Button>
+                    </Space>
+                  </Empty>
+                </div>
+              ) : (
+                <>
+                  {/* MDL Entities Collapse */}
+                  <div>
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: 'var(--openarp-text-tertiary)',
+                        textTransform: 'uppercase',
+                        display: 'block',
+                        marginBottom: 8,
+                      }}
+                    >
+                      MDL 实体模型映射 ({resolvedModels.length})
+                    </Text>
+                    <Collapse
+                      size="small"
+                      defaultActiveKey={resolvedModels.slice(0, 2).map((m) => m.name)}
+                      items={resolvedModels.map((model) => ({
+                        key: model.name,
+                        label: (
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                            <Space size={6}>
+                              <Text strong style={{ fontSize: 12, fontFamily: 'monospace' }}>
+                                {model.name}
+                              </Text>
+                              {model.description && model.description !== model.name && (
+                                <Text style={{ fontSize: 11, color: 'var(--openarp-text-secondary)' }}>
+                                  {model.description}
+                                </Text>
+                              )}
+                            </Space>
+                            <Tag style={{ margin: 0, fontSize: 10 }}>
+                              {model.columns?.length || 0} 字段
+                            </Tag>
+                          </div>
+                        ),
+                        children: (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {(model.columns || []).length === 0 ? (
+                              <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>
+                                暂无字段定义
+                              </Text>
+                            ) : (
+                              model.columns.map((col) => {
+                                const isPk = Boolean(col.primaryKey || col.isPk || col.name === model.primaryKey);
+                                const isFk = Boolean(col.isFk || col.target);
+                                return (
+                                  <div
+                                    key={col.name}
+                                    style={{
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                      padding: '4px 8px',
+                                      borderRadius: 6,
+                                      background: 'var(--openarp-surface-secondary)',
+                                      border: '1px solid var(--openarp-border-subtle)',
+                                      fontSize: 11,
+                                    }}
+                                  >
+                                    <Space size={6}>
+                                      {isPk && (
+                                        <Tooltip title="Primary Key">
+                                          <KeyOutlined style={{ color: '#f59e0b' }} />
+                                        </Tooltip>
+                                      )}
+                                      {isFk && (
+                                        <Tooltip title={`Foreign Key -> ${col.target || 'related'}`}>
+                                          <LinkOutlined style={{ color: '#10b981' }} />
+                                        </Tooltip>
+                                      )}
+                                      <Text style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: 11 }}>
+                                        {col.name}
+                                      </Text>
+                                      {col.target && (
+                                        <Tag color="green" style={{ margin: 0, fontSize: 10 }}>
+                                          → {col.target}
+                                        </Tag>
+                                      )}
+                                    </Space>
+                                    <Tag style={{ margin: 0, fontSize: 10, fontFamily: 'monospace' }}>
+                                      {col.type}
+                                    </Tag>
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
+                        ),
+                      }))}
+                    />
+                  </div>
 
-      {/* Blueprint Detail Drawer */}
-      <Drawer
-        title={
-          <Space>
-            <FileTextOutlined style={{ color: 'var(--openarp-primary)' }} />
-            <span style={{ color: 'var(--openarp-text-primary)' }}>{selectedBlueprint?.name} (Domain Semantic Specs)</span>
-          </Space>
-        }
-        placement="right"
-        width={680}
-        onClose={() => setSelectedBlueprint(null)}
-        open={!!selectedBlueprint}
-        extra={
-          selectedBlueprint && (
-            <Space>
-              <Button
-                type="primary"
-                size="small"
-                icon={<EditOutlined />}
-                style={{ background: 'var(--openarp-primary)', borderColor: 'var(--openarp-primary)' }}
-                onClick={() => {
-                  handleOpenEditModal(selectedBlueprint);
-                }}
-              >
-                Edit Blueprint
-              </Button>
-            </Space>
-          )
-        }
-        styles={{
-          body: {
-            background: 'var(--openarp-bg)',
-            color: 'var(--openarp-text-primary)',
-          },
-          header: {
-            background: 'var(--openarp-surface)',
-            borderBottom: '1px solid var(--openarp-border)',
-            color: 'var(--openarp-text-primary)',
-          },
-        }}
-      >
-        {selectedBlueprint && (
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                  {/* Foreign Key & Semantic Relationships */}
+                  <div>
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: 'var(--openarp-text-tertiary)',
+                        textTransform: 'uppercase',
+                        display: 'block',
+                        marginBottom: 8,
+                      }}
+                    >
+                      外键与语义拓扑关系 ({resolvedRelationships.length})
+                    </Text>
+                    {resolvedRelationships.length === 0 ? (
+                      <div
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 6,
+                          background: 'var(--openarp-surface-secondary)',
+                          border: '1px dashed var(--openarp-border)',
+                          fontSize: 11,
+                          color: 'var(--openarp-text-tertiary)',
+                        }}
+                      >
+                        当前 MDL Schema 暂无显式外键关系
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        {resolvedRelationships.map((rel, idx) => (
+                          <div
+                            key={rel.name || idx}
+                            style={{
+                              padding: '8px 10px',
+                              borderRadius: 6,
+                              background: 'var(--openarp-surface-secondary)',
+                              border: '1px solid var(--openarp-border-subtle)',
+                              fontSize: 11,
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <Space size={6}>
+                                <LinkOutlined style={{ color: 'var(--openarp-primary)' }} />
+                                <Text strong style={{ fontSize: 11, fontFamily: 'monospace' }}>
+                                  {(rel.models || []).join(' ↔ ')}
+                                </Text>
+                              </Space>
+                              {rel.joinType && (
+                                <Tag color="blue" style={{ margin: 0, fontSize: 10 }}>
+                                  {rel.joinType}
+                                </Tag>
+                              )}
+                            </div>
+                            {rel.condition && (
+                              <div
+                                style={{
+                                  marginTop: 4,
+                                  fontFamily: 'monospace',
+                                  fontSize: 10,
+                                  color: 'var(--openarp-text-secondary)',
+                                }}
+                              >
+                                {rel.condition}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+
+              <Divider style={{ margin: '4px 0' }} />
+
+              {/* Semantic Ask Verification Probe (/api/ai/semantic/ask) */}
               <div>
-                <Tag color="purple">{selectedBlueprint.category}</Tag>
-                <Tag color={selectedBlueprint.status === 'published' ? 'green' : 'orange'}>
-                  {selectedBlueprint.status}
-                </Tag>
-                <Text style={{ color: 'var(--openarp-text-secondary)' }}>Version: v{selectedBlueprint.version}</Text>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: 'var(--openarp-text-tertiary)',
+                    textTransform: 'uppercase',
+                    display: 'block',
+                    marginBottom: 6,
+                  }}
+                >
+                  MDL 语义引擎探针 (Semantic Ask Dry-Run)
+                </Text>
+                <Space.Compact style={{ width: '100%' }}>
+                  <Input
+                    size="small"
+                    prefix={<SearchOutlined style={{ color: 'var(--openarp-text-tertiary)' }} />}
+                    placeholder="用自然语言验证当前 MDL 映射（如：统计高风险客户授信总额）"
+                    value={semanticQuery}
+                    onChange={(e) => setSemanticQuery(e.target.value)}
+                    onPressEnter={handleSemanticAsk}
+                  />
+                  <Button
+                    size="small"
+                    type="primary"
+                    loading={askingSemantic}
+                    onClick={handleSemanticAsk}
+                  >
+                    验证
+                  </Button>
+                </Space.Compact>
+
+                {semanticResult && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      padding: 10,
+                      borderRadius: 6,
+                      background: 'var(--openarp-surface-secondary)',
+                      border: '1px solid var(--openarp-border-subtle)',
+                      fontSize: 11,
+                    }}
+                  >
+                    {semanticResult.sql && (
+                      <pre
+                        style={{
+                          margin: '0 0 6px',
+                          padding: 8,
+                          borderRadius: 4,
+                          background: isDark ? '#111113' : '#f1f5f9',
+                          color: 'var(--openarp-text-primary)',
+                          fontSize: 11,
+                          overflowX: 'auto',
+                        }}
+                      >
+                        {semanticResult.sql}
+                      </pre>
+                    )}
+                    <Text style={{ fontSize: 11, color: 'var(--openarp-text-secondary)' }}>
+                      {semanticResult.answer ||
+                        semanticResult.summary ||
+                        semanticResult.explanation ||
+                        (Array.isArray(semanticResult.rows)
+                          ? `Dry-Run 成功，返回 ${semanticResult.rows.length} 行预览数据`
+                          : '语义解析完成')}
+                    </Text>
+                  </div>
+                )}
               </div>
-              <Space>
-                <Button
-                  size="small"
-                  icon={<CodeOutlined />}
-                  onClick={() => handleExportMdl(selectedBlueprint)}
-                >
-                  WrenAI MDL Spec
-                </Button>
-                <Button
-                  size="small"
-                  type="primary"
-                  icon={<ThunderboltOutlined />}
-                  style={{ background: 'var(--openarp-primary)', borderColor: 'var(--openarp-primary)' }}
-                  onClick={() => handleSyncToSemanticEngine(selectedBlueprint)}
-                >
-                  Sync to Semantic SQL
-                </Button>
+            </div>
+          </div>
+        </Col>
+
+        {/* ══ RIGHT PANEL: Natural Language Constraint Compiler & Diff ════ */}
+        <Col xs={24} lg={14}>
+          <div
+            style={{
+              height: '100%',
+              minHeight: 620,
+              background: 'var(--openarp-surface)',
+              border: '1px solid var(--openarp-border)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }}
+          >
+            {/* Right Panel Header */}
+            <div
+              style={{
+                padding: '12px 16px',
+                background: 'var(--openarp-surface-secondary)',
+                borderBottom: '1px solid var(--openarp-border)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
+            >
+              <Space size={8}>
+                <CodeOutlined style={{ color: '#7c3aed' }} />
+                <Text strong style={{ fontSize: 13 }}>
+                  自然语言约束编译器 · Git Diff & 形式化求解器
+                </Text>
+              </Space>
+
+              <Space size={8}>
+                {compileResult && (
+                  <Tag
+                    color={conflicts.length > 0 ? 'error' : 'success'}
+                    icon={conflicts.length > 0 ? <CloseCircleOutlined /> : <CheckCircleOutlined />}
+                    style={{ margin: 0 }}
+                  >
+                    Solver: {conflicts.length > 0 ? `${conflicts.length} 冲突阻断` : '0 冲突 (SAT)'}
+                  </Tag>
+                )}
+                {driftReport && (
+                  <Tag
+                    color={hasBlockingDrift || driftReport.hasDrift ? 'warning' : 'success'}
+                    icon={<SafetyCertificateOutlined />}
+                    style={{ margin: 0 }}
+                  >
+                    DriftGuard: {hasBlockingDrift ? '阻断' : driftReport.hasDrift ? '有告警' : '通过'}
+                  </Tag>
+                )}
               </Space>
             </div>
 
-            <Paragraph style={{ color: 'var(--openarp-text-primary)' }}>{selectedBlueprint.description}</Paragraph>
-
-            <Divider orientation="left" style={{ borderColor: 'var(--openarp-border-subtle)' }}>
-              <DatabaseOutlined style={{ color: 'var(--openarp-primary)' }} /> <span style={{ color: 'var(--openarp-text-primary)' }}>Domain Entities ({selectedBlueprint.spec.entities?.length || 0})</span>
-            </Divider>
-            <Table
-              size="small"
-              pagination={false}
-              dataSource={selectedBlueprint.spec.entities}
-              columns={[
-                { title: 'Entity Name', dataIndex: 'name', key: 'name', render: (t, r) => <code>{t} {r.isRef && <Tag color="cyan">Cross-Domain Ref ({r.refFrom})</Tag>}</code> },
-                { title: 'Description', dataIndex: 'label', key: 'label' },
-                { title: 'Core Fields', dataIndex: 'fields', key: 'fields', ellipsis: true },
-              ]}
-              rowKey="name"
-              style={{ marginBottom: 16 }}
-            />
-
-            <Divider orientation="left" style={{ borderColor: 'var(--openarp-border-subtle)' }}>
-              <ThunderboltOutlined style={{ color: '#8b5cf6' }} /> <span style={{ color: 'var(--openarp-text-primary)' }}>Action Contracts ({selectedBlueprint.spec.actions?.length || 0})</span>
-            </Divider>
-            <Table
-              size="small"
-              pagination={false}
-              dataSource={selectedBlueprint.spec.actions}
-              columns={[
-                { title: 'Action Key', dataIndex: 'name', key: 'name', render: (t) => <code>{t}</code> },
-                { title: 'Contract Purpose', dataIndex: 'label', key: 'label' },
-                {
-                  title: 'Execution Rail',
-                  dataIndex: 'riskLevel',
-                  key: 'riskLevel',
-                  render: (r) => <Tag color={r === 'high' ? 'red' : r === 'medium' ? 'orange' : 'green'}>{r} risk</Tag>,
-                },
-              ]}
-              rowKey="name"
-              style={{ marginBottom: 16 }}
-            />
-
-            <Divider orientation="left" style={{ borderColor: 'var(--openarp-border-subtle)' }}>
-              <SafetyCertificateOutlined style={{ color: '#10b981' }} /> <span style={{ color: 'var(--openarp-text-primary)' }}>Deterministic Invariant Rules ({selectedBlueprint.spec.rules?.length || 0})</span>
-            </Divider>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {selectedBlueprint.spec.rules && selectedBlueprint.spec.rules.length > 0 ? (
-                selectedBlueprint.spec.rules.map((rule) => (
-                  <div key={rule.code} style={{ background: 'var(--openarp-surface)', border: '1px solid var(--openarp-border)', borderRadius: 6, padding: '10px 14px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--openarp-primary)' }}><code>{rule.code}</code></span>
-                      <Tag color={rule.severity === 'error' ? 'red' : 'gold'}>{rule.severity}</Tag>
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--openarp-text-secondary)', marginTop: 4 }}>{rule.desc}</div>
-                  </div>
-                ))
-              ) : (
-                <Text style={{ color: 'var(--openarp-text-tertiary)' }}>No rules defined for this blueprint.</Text>
-              )}
-            </div>
-
-            <div style={{ marginTop: 24, display: 'flex', justifyContent: 'space-between' }}>
-              <Button
-                danger
-                icon={<DeleteOutlined />}
-                onClick={() => handleDeleteBlueprint(selectedBlueprint.id)}
-              >
-                Delete Blueprint
-              </Button>
-
-              {selectedBlueprint.status === 'draft' && (
-                <Button
-                  type="primary"
-                  icon={<RocketOutlined />}
-                  style={{ background: '#10b981', borderColor: '#10b981' }}
-                  onClick={() => handlePublishBlueprint(selectedBlueprint.id)}
+            {/* Right Panel Body */}
+            <div
+              style={{
+                flex: 1,
+                padding: 16,
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
+              }}
+            >
+              {/* Constraint Input Section */}
+              <div>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                    marginBottom: 8,
+                  }}
                 >
-                  Pass Validation & Publish
-                </Button>
+                  <Text strong style={{ fontSize: 12 }}>
+                    输入业务约束规则 / 意图声明
+                  </Text>
+                  <Space size={6}>
+                    <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>作用域:</Text>
+                    <Select
+                      size="small"
+                      style={{ minWidth: 160 }}
+                      value={selectedModelName}
+                      onChange={setSelectedModelName}
+                      options={[
+                        { value: 'all', label: '全局 MDL 域模型' },
+                        ...resolvedModels.map((m) => ({
+                          value: m.name,
+                          label: m.name,
+                        })),
+                      ]}
+                    />
+                  </Space>
+                </div>
+
+                <TextArea
+                  rows={4}
+                  value={intentText}
+                  onChange={(e) => setIntentText(e.target.value)}
+                  placeholder="例如：当采购订单金额超过 ¥500,000 且供应商信用等级低于 B 级时，禁止自动执行放行动作，必须升级至财务总监审批..."
+                  style={{
+                    fontFamily: 'inherit',
+                    borderRadius: 8,
+                  }}
+                />
+
+                {/* Quick Example Prompt Chips */}
+                <div
+                  style={{
+                    marginTop: 8,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                  }}
+                >
+                  <Space size={6} wrap>
+                    <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>
+                      <BulbOutlined /> 快捷示例:
+                    </Text>
+                    {CONSTRAINT_INTENT_EXAMPLES.map((ex) => (
+                      <Tag
+                        key={ex.label}
+                        style={{
+                          cursor: 'pointer',
+                          margin: 0,
+                          fontSize: 11,
+                          borderRadius: 4,
+                        }}
+                        onClick={() => setIntentText(ex.prompt)}
+                      >
+                        {ex.label}
+                      </Tag>
+                    ))}
+                  </Space>
+
+                  <Button
+                    type="primary"
+                    icon={<ThunderboltOutlined />}
+                    loading={compiling}
+                    onClick={handleCompileDiff}
+                    style={{ borderRadius: 6, fontWeight: 600 }}
+                  >
+                    编译 Diff
+                  </Button>
+                </div>
+              </div>
+
+              {compileError && (
+                <Alert
+                  type="error"
+                  showIcon
+                  message="约束编译请求失败"
+                  description={compileError}
+                />
               )}
-            </div>
-          </div>
-        )}
-      </Drawer>
 
-      {/* Blueprint Edit / Create Modal */}
-      <Modal
-        title={
-          <Space>
-            {formMode === 'create' ? <PlusCircleOutlined style={{ color: '#10b981' }} /> : <EditOutlined style={{ color: 'var(--openarp-primary)' }} />}
-            <span style={{ fontWeight: 600 }}>
-              {formMode === 'create' ? 'Create Business Blueprint' : 'Edit Business Blueprint Specification'}
-            </span>
-          </Space>
-        }
-        open={formModalOpen}
-        onCancel={() => setFormModalOpen(false)}
-        width={820}
-        styles={{
-          body: { maxHeight: '72vh', overflowY: 'auto', paddingRight: 8 },
-        }}
-        footer={[
-          <Button key="cancel" onClick={() => setFormModalOpen(false)}>
-            Cancel
-          </Button>,
-          <Button
-            key="submit"
-            type="primary"
-            style={{ background: 'var(--openarp-primary)', borderColor: 'var(--openarp-primary)' }}
-            onClick={handleFormSubmit}
-          >
-            {formMode === 'create' ? 'Create Blueprint' : 'Save Specification'}
-          </Button>,
-        ]}
-      >
-        {formMode === 'create' && (
-          <div style={{ marginBottom: 16, background: 'var(--openarp-surface-secondary)', border: '1px solid var(--openarp-border-subtle)', borderRadius: 6, padding: '10px 14px' }}>
-            <Text style={{ fontSize: 12, color: 'var(--openarp-text-secondary)', marginRight: 10 }}>
-              ⚡ Quick Start with Industry Template:
-            </Text>
-            <Space size={8}>
-              <Button size="small" onClick={() => handleOpenCreateModal('wms')}>
-                WMS Warehouse Logistics
-              </Button>
-              <Button size="small" onClick={() => handleOpenCreateModal('hr')}>
-                HR Workforce Management
-              </Button>
-              <Button size="small" onClick={() => handleOpenCreateModal()}>
-                Blank Blueprint
-              </Button>
-            </Space>
-          </div>
-        )}
-
-        <Form
-          form={form}
-          layout="vertical"
-          initialValues={{
-            status: 'draft',
-            version: '1.0.0',
-            category: 'Sales & Customer',
-            dependencies: [],
-          }}
-        >
-          <Form.Item name="id" hidden>
-            <Input />
-          </Form.Item>
-
-          <Tabs
-            activeKey={activeFormTab}
-            onChange={(key) => {
-              // If moving to/from json tab, sync form values
-              if (key === 'json' && !rawJsonMode) {
-                const currentSpec = form.getFieldValue('spec');
-                setRawJsonText(JSON.stringify(currentSpec || {}, null, 2));
-              } else if (activeFormTab === 'json' && rawJsonMode) {
-                try {
-                  const parsed = JSON.parse(rawJsonText);
-                  form.setFieldsValue({ spec: parsed });
-                  setJsonError(null);
-                } catch (e: any) {
-                  setJsonError(`Invalid JSON: ${e.message}`);
-                }
-              }
-              setActiveFormTab(key);
-            }}
-            items={[
-              {
-                key: 'basic',
-                label: '1. Basic Information',
-                children: (
-                  <div>
-                    <Row gutter={16}>
-                      <Col span={14}>
-                        <Form.Item
-                          name="name"
-                          label="Blueprint Name"
-                          rules={[{ required: true, message: 'Please input blueprint name' }]}
-                        >
-                          <Input placeholder="e.g. WMS Warehouse & Inventory Logistics" />
-                        </Form.Item>
-                      </Col>
-                      <Col span={10}>
-                        <Form.Item
-                          name="code"
-                          label="Domain Code / ID"
-                          rules={[
-                            { required: true, message: 'Please input code' },
-                            { pattern: /^[a-z0-9_-]+$/, message: 'Alphanumeric, hyphen, underscore only' },
-                          ]}
-                          extra="Unique key used in DAG dependencies (e.g. 'wms', 'crm')"
-                        >
-                          <Input placeholder="e.g. wms" disabled={formMode === 'edit'} />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-
-                    <Row gutter={16}>
-                      <Col span={10}>
-                        <Form.Item
-                          name="category"
-                          label="Business Domain Category"
-                          rules={[{ required: true, message: 'Please select category' }]}
-                        >
-                          <Select
-                            options={[
-                              { label: 'Sales & Customer (CRM)', value: 'Sales & Customer' },
-                              { label: 'Supply Chain & Materials (SCM/WMS)', value: 'Supply Chain & Materials' },
-                              { label: 'Finance & Risk Control', value: 'Finance & Risk Control' },
-                              { label: 'Human Resources & Org', value: 'Human Resources & Org' },
-                              { label: 'Manufacturing & Operations', value: 'Manufacturing & Operations' },
-                              { label: 'Custom Domain', value: 'Custom Domain' },
-                            ]}
-                          />
-                        </Form.Item>
-                      </Col>
-                      <Col span={7}>
-                        <Form.Item
-                          name="version"
-                          label="Specification Version"
-                          rules={[{ required: true, message: 'Please input version' }]}
-                        >
-                          <Input placeholder="1.0.0" />
-                        </Form.Item>
-                      </Col>
-                      <Col span={7}>
-                        <Form.Item
-                          name="status"
-                          label="Lifecycle Status"
-                          rules={[{ required: true }]}
-                        >
-                          <Select
-                            options={[
-                              { label: '○ Draft Pending', value: 'draft' },
-                              { label: '● Published (Active)', value: 'published' },
-                              { label: 'Archived', value: 'archived' },
-                            ]}
-                          />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-
-                    <Form.Item
-                      name="description"
-                      label="Semantic Description"
-                      rules={[{ required: true, message: 'Please input description' }]}
-                    >
-                      <TextArea rows={2} placeholder="Explain what business scope, master data entities, and workflows this blueprint manages..." />
-                    </Form.Item>
-
-                    <Form.Item
-                      name="dependencies"
-                      label="Upstream Blueprint Dependencies"
-                      extra="Select blueprints that this domain model references for foreign entities or workflows."
-                    >
-                      <Select
-                        mode="multiple"
-                        placeholder="Select upstream blueprints (e.g. crm, scm)"
-                        options={blueprints
-                          .filter((b) => b.code !== form.getFieldValue('code'))
-                          .map((b) => ({ label: `${b.name} (@${b.code})`, value: b.code }))}
-                      />
-                    </Form.Item>
-                  </div>
-                ),
-              },
-              {
-                key: 'entities',
-                label: '2. Domain Entities (Entities)',
-                children: (
-                  <div>
-                    <Paragraph style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>
-                      Define physical/logical entities (tables) managed by this domain. For shared entities, check "Cross-Domain Ref" and specify the source blueprint.
-                    </Paragraph>
-
-                    <Form.List name={['spec', 'entities']}>
-                      {(fields, { add, remove }) => (
-                        <div>
-                          {fields.map(({ key, name, ...restField }) => (
-                            <Card
-                              key={key}
-                              size="small"
-                              style={{
-                                background: 'var(--openarp-surface)',
-                                border: '1px solid var(--openarp-border)',
-                                borderRadius: 6,
-                                marginBottom: 12,
-                              }}
-                              bodyStyle={{ padding: '12px 14px' }}
-                            >
-                              <Row gutter={12} align="middle">
-                                <Col span={6}>
-                                  <Form.Item
-                                    {...restField}
-                                    name={[name, 'name']}
-                                    label="Entity Table Name"
-                                    rules={[{ required: true, message: 'Required' }]}
-                                    style={{ margin: 0 }}
-                                  >
-                                    <Input placeholder="e.g. customers" />
-                                  </Form.Item>
-                                </Col>
-                                <Col span={7}>
-                                  <Form.Item
-                                    {...restField}
-                                    name={[name, 'label']}
-                                    label="Display Label"
-                                    rules={[{ required: true, message: 'Required' }]}
-                                    style={{ margin: 0 }}
-                                  >
-                                    <Input placeholder="e.g. 客户主数据" />
-                                  </Form.Item>
-                                </Col>
-                                <Col span={9}>
-                                  <Form.Item
-                                    {...restField}
-                                    name={[name, 'fields']}
-                                    label="Core Fields (Comma separated)"
-                                    rules={[{ required: true, message: 'Required' }]}
-                                    style={{ margin: 0 }}
-                                  >
-                                    <Input placeholder="id, name, amount, status" />
-                                  </Form.Item>
-                                </Col>
-                                <Col span={2} style={{ textAlign: 'right', paddingTop: 20 }}>
-                                  <Button
-                                    danger
-                                    type="text"
-                                    icon={<MinusCircleOutlined />}
-                                    onClick={() => remove(name)}
-                                  />
-                                </Col>
-                              </Row>
-
-                              <Row gutter={12} style={{ marginTop: 8 }} align="middle">
-                                <Col span={8}>
-                                  <Form.Item
-                                    {...restField}
-                                    name={[name, 'isRef']}
-                                    valuePropName="checked"
-                                    style={{ margin: 0 }}
-                                  >
-                                    <Switch checkedChildren="Cross-Domain Ref" unCheckedChildren="Local Table" />
-                                  </Form.Item>
-                                </Col>
-                                <Col span={14}>
-                                  <Form.Item
-                                    {...restField}
-                                    name={[name, 'refFrom']}
-                                    style={{ margin: 0 }}
-                                  >
-                                    <Select
-                                      placeholder="Source Blueprint (e.g. crm)"
-                                      allowClear
-                                      size="small"
-                                      options={blueprints.map((b) => ({ label: `@blueprint/${b.code}`, value: b.code }))}
-                                    />
-                                  </Form.Item>
-                                </Col>
-                              </Row>
-                            </Card>
-                          ))}
-
-                          <Button
-                            type="dashed"
-                            onClick={() => add({ name: '', label: '', fields: 'id, created_at, status' })}
-                            block
-                            icon={<PlusOutlined />}
-                            style={{ borderRadius: 6 }}
-                          >
-                            Add Domain Entity
-                          </Button>
-                        </div>
+              {publishResult && (
+                <Alert
+                  type="success"
+                  showIcon
+                  icon={<RocketOutlined />}
+                  message={publishResult.message || '增量编译并热发布成功'}
+                  description={
+                    <Space wrap size={12} style={{ fontSize: 12 }}>
+                      {publishResult.version && <span>发布版本: <strong>{publishResult.version}</strong></span>}
+                      {publishResult.provenanceHash && (
+                        <span>
+                          存证 Hash: <code>{publishResult.provenanceHash}</code>
+                        </span>
                       )}
-                    </Form.List>
-                  </div>
-                ),
-              },
-              {
-                key: 'actions',
-                label: '3. Host Tools Actions',
-                children: (
-                  <div>
-                    <Paragraph style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>
-                      Host Tools actions represent executable capabilities exposed to the Agent Harness for this domain (e.g. credit grant, PO creation).
-                    </Paragraph>
-
-                    <Form.List name={['spec', 'actions']}>
-                      {(fields, { add, remove }) => (
-                        <div>
-                          {fields.map(({ key, name, ...restField }) => (
-                            <Card
-                              key={key}
-                              size="small"
-                              style={{
-                                background: 'var(--openarp-surface)',
-                                border: '1px solid var(--openarp-border)',
-                                borderRadius: 6,
-                                marginBottom: 12,
-                              }}
-                              bodyStyle={{ padding: '12px 14px' }}
-                            >
-                              <Row gutter={12} align="middle">
-                                <Col span={7}>
-                                  <Form.Item
-                                    {...restField}
-                                    name={[name, 'name']}
-                                    label="Action Key"
-                                    rules={[{ required: true, message: 'Required' }]}
-                                    style={{ margin: 0 }}
-                                  >
-                                    <Input placeholder="e.g. grant_credit" />
-                                  </Form.Item>
-                                </Col>
-                                <Col span={8}>
-                                  <Form.Item
-                                    {...restField}
-                                    name={[name, 'label']}
-                                    label="Contract Purpose"
-                                    rules={[{ required: true, message: 'Required' }]}
-                                    style={{ margin: 0 }}
-                                  >
-                                    <Input placeholder="e.g. Special Credit Limit Grant" />
-                                  </Form.Item>
-                                </Col>
-                                <Col span={4}>
-                                  <Form.Item
-                                    {...restField}
-                                    name={[name, 'type']}
-                                    label="Execution Rail"
-                                    initialValue="write_acid"
-                                    style={{ margin: 0 }}
-                                  >
-                                    <Select
-                                      options={[
-                                        { label: 'write_acid', value: 'write_acid' },
-                                        { label: 'readonly', value: 'readonly' },
-                                        { label: 'workflow', value: 'workflow' },
-                                      ]}
-                                    />
-                                  </Form.Item>
-                                </Col>
-                                <Col span={3}>
-                                  <Form.Item
-                                    {...restField}
-                                    name={[name, 'riskLevel']}
-                                    label="Risk Level"
-                                    initialValue="medium"
-                                    style={{ margin: 0 }}
-                                  >
-                                    <Select
-                                      options={[
-                                        { label: 'Low', value: 'low' },
-                                        { label: 'Medium', value: 'medium' },
-                                        { label: 'High', value: 'high' },
-                                      ]}
-                                    />
-                                  </Form.Item>
-                                </Col>
-                                <Col span={2} style={{ textAlign: 'right', paddingTop: 20 }}>
-                                  <Button
-                                    danger
-                                    type="text"
-                                    icon={<MinusCircleOutlined />}
-                                    onClick={() => remove(name)}
-                                  />
-                                </Col>
-                              </Row>
-                            </Card>
-                          ))}
-
-                          <Button
-                            type="dashed"
-                            onClick={() => add({ name: '', label: '', type: 'write_acid', riskLevel: 'medium' })}
-                            block
-                            icon={<PlusOutlined />}
-                            style={{ borderRadius: 6 }}
-                          >
-                            Add Host Tool Action Contract
-                          </Button>
-                        </div>
+                      {typeof publishResult.activeRulesCount === 'number' && (
+                        <span>生效约束: {publishResult.activeRulesCount} 条</span>
                       )}
-                    </Form.List>
-                  </div>
-                ),
-              },
-              {
-                key: 'rules',
-                label: '4. Invariant Rules',
-                children: (
-                  <div>
-                    <Paragraph style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>
-                      Deterministic rules enforce enterprise business policy invariant defenses before any AI action execution.
-                    </Paragraph>
+                    </Space>
+                  }
+                />
+              )}
 
-                    <Form.List name={['spec', 'rules']}>
-                      {(fields, { add, remove }) => (
-                        <div>
-                          {fields.map(({ key, name, ...restField }) => (
-                            <Card
-                              key={key}
-                              size="small"
-                              style={{
-                                background: 'var(--openarp-surface)',
-                                border: '1px solid var(--openarp-border)',
-                                borderRadius: 6,
-                                marginBottom: 12,
-                              }}
-                              bodyStyle={{ padding: '12px 14px' }}
-                            >
-                              <Row gutter={12} align="middle">
-                                <Col span={7}>
-                                  <Form.Item
-                                    {...restField}
-                                    name={[name, 'code']}
-                                    label="Rule Code"
-                                    rules={[{ required: true, message: 'Required' }]}
-                                    style={{ margin: 0 }}
-                                  >
-                                    <Input placeholder="e.g. MAX_CREDIT_CAP_5M" />
-                                  </Form.Item>
-                                </Col>
-                                <Col span={12}>
-                                  <Form.Item
-                                    {...restField}
-                                    name={[name, 'desc']}
-                                    label="Rule Description"
-                                    rules={[{ required: true, message: 'Required' }]}
-                                    style={{ margin: 0 }}
-                                  >
-                                    <Input placeholder="Single customer credit cap shall not exceed ¥5,000,000" />
-                                  </Form.Item>
-                                </Col>
-                                <Col span={3}>
-                                  <Form.Item
-                                    {...restField}
-                                    name={[name, 'severity']}
-                                    label="Severity"
-                                    initialValue="error"
-                                    style={{ margin: 0 }}
-                                  >
-                                    <Select
-                                      options={[
-                                        { label: 'Error (Block)', value: 'error' },
-                                        { label: 'Warning', value: 'warning' },
-                                      ]}
-                                    />
-                                  </Form.Item>
-                                </Col>
-                                <Col span={2} style={{ textAlign: 'right', paddingTop: 20 }}>
-                                  <Button
-                                    danger
-                                    type="text"
-                                    icon={<MinusCircleOutlined />}
-                                    onClick={() => remove(name)}
-                                  />
-                                </Col>
-                              </Row>
-                            </Card>
-                          ))}
+              {/* Git-Style Diff View */}
+              <div
+                style={{
+                  border: '1px solid var(--openarp-border)',
+                  borderRadius: 8,
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    padding: '8px 12px',
+                    background: 'var(--openarp-surface-secondary)',
+                    borderBottom: '1px solid var(--openarp-border)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                  }}
+                >
+                  <Space size={6}>
+                    <BranchesOutlined style={{ color: 'var(--openarp-primary)' }} />
+                    <Text strong style={{ fontSize: 12 }}>
+                      Git 风格约束 Diff 视图
+                    </Text>
+                  </Space>
+                  {compileResult?.compileId && (
+                    <Text style={{ fontSize: 11, fontFamily: 'monospace', color: 'var(--openarp-text-tertiary)' }}>
+                      compileId: {compileResult.compileId}
+                    </Text>
+                  )}
+                </div>
 
-                          <Button
-                            type="dashed"
-                            onClick={() => add({ code: '', desc: '', severity: 'error' })}
-                            block
-                            icon={<PlusOutlined />}
-                            style={{ borderRadius: 6 }}
-                          >
-                            Add Invariant Safety Rule
-                          </Button>
-                        </div>
-                      )}
-                    </Form.List>
+                {compiling ? (
+                  <div style={{ padding: 36, textAlign: 'center' }}>
+                    <Spin />
+                    <div style={{ marginTop: 8, fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
+                      正在调用后端约束编译器与 ConstraintSolver 生成增量 Diff...
+                    </div>
                   </div>
-                ),
-              },
-              {
-                key: 'json',
-                label: '5. Direct JSON Spec Mode',
-                children: (
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                      <Text style={{ fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
-                        Directly edit the <code>spec</code> JSON (Entities, Actions, Rules):
-                      </Text>
-                      <Space>
-                        <Switch
-                          checked={rawJsonMode}
-                          onChange={(checked) => setRawJsonMode(checked)}
-                          checkedChildren="Raw JSON Mode Active"
-                          unCheckedChildren="Form Sync Mode"
-                        />
-                        <Button
-                          size="small"
-                          onClick={() => {
-                            try {
-                              const formatted = JSON.stringify(JSON.parse(rawJsonText), null, 2);
-                              setRawJsonText(formatted);
-                              setJsonError(null);
-                              message.success('Formatted JSON');
-                            } catch (e: any) {
-                              setJsonError(`JSON Syntax Error: ${e.message}`);
-                            }
+                ) : !compileResult ? (
+                  <div style={{ padding: 28, textAlign: 'center' }}>
+                    <Text style={{ fontSize: 12, color: 'var(--openarp-text-tertiary)' }}>
+                      在上方输入自然语言业务约束并点击「编译 Diff」，此处将实时呈现由后端返回的真实约束 Diff（+ 新增 / - 变更）。
+                    </Text>
+                  </div>
+                ) : gitDiffLines.length === 0 ? (
+                  <div style={{ padding: 24, textAlign: 'center' }}>
+                    <Text style={{ fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
+                      {compileResult.summary || '编译完成，当前意图未产生结构性 Diff 变更。'}
+                    </Text>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      fontFamily: "'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace",
+                      fontSize: 12,
+                      lineHeight: 1.6,
+                      maxHeight: 260,
+                      overflowY: 'auto',
+                      background: isDark ? '#111113' : '#fafafa',
+                    }}
+                  >
+                    {compileResult.summary && (
+                      <div
+                        style={{
+                          padding: '6px 12px',
+                          borderBottom: '1px solid var(--openarp-border-subtle)',
+                          fontFamily: 'inherit',
+                          fontSize: 11,
+                          color: 'var(--openarp-text-secondary)',
+                        }}
+                      >
+                        {compileResult.summary}
+                      </div>
+                    )}
+                    {gitDiffLines.map((line, idx) => {
+                      const bg =
+                        line.type === 'add'
+                          ? diffColors.addBg
+                          : line.type === 'remove'
+                          ? diffColors.removeBg
+                          : line.type === 'hunk'
+                          ? diffColors.hunkBg
+                          : 'transparent';
+                      const color =
+                        line.type === 'add'
+                          ? diffColors.addText
+                          : line.type === 'remove'
+                          ? diffColors.removeText
+                          : line.type === 'hunk'
+                          ? diffColors.hunkText
+                          : 'var(--openarp-text-secondary)';
+                      const prefixIcon =
+                        line.type === 'add' ? (
+                          <PlusOutlined style={{ fontSize: 10, marginRight: 8 }} />
+                        ) : line.type === 'remove' ? (
+                          <MinusOutlined style={{ fontSize: 10, marginRight: 8 }} />
+                        ) : null;
+
+                      return (
+                        <div
+                          key={idx}
+                          style={{
+                            padding: '3px 12px',
+                            background: bg,
+                            color,
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            whiteSpace: 'pre-wrap',
+                            wordBreak: 'break-word',
                           }}
                         >
-                          Format JSON
-                        </Button>
-                      </Space>
-                    </div>
-
-                    {jsonError && (
-                      <Alert message={jsonError} type="error" showIcon style={{ marginBottom: 10 }} />
-                    )}
-
-                    <TextArea
-                      rows={14}
-                      value={rawJsonText}
-                      onChange={(e) => {
-                        setRawJsonText(e.target.value);
-                        setRawJsonMode(true);
-                        try {
-                          JSON.parse(e.target.value);
-                          setJsonError(null);
-                        } catch (err: any) {
-                          setJsonError(`Syntax Error: ${err.message}`);
-                        }
-                      }}
-                      style={{
-                        fontFamily: 'monospace',
-                        fontSize: 12,
-                        background: 'var(--openarp-surface-secondary)',
-                      }}
-                    />
+                          <span style={{ userSelect: 'none', flexShrink: 0, width: 18 }}>
+                            {prefixIcon || (line.type === 'hunk' ? '' : ' ')}
+                          </span>
+                          <span>{line.text}</span>
+                        </div>
+                      );
+                    })}
                   </div>
-                ),
-              },
-            ]}
-          />
-        </Form>
-      </Modal>
+                )}
+              </div>
 
-      {/* WrenAI MDL Export & Preview Modal */}
-      <Modal
-        title={
-          <Space>
-            <CodeOutlined style={{ color: 'var(--openarp-primary)' }} />
-            <span>WrenAI-Aligned MDL (Modeling Definition Language) Spec</span>
-          </Space>
-        }
-        open={mdlModalOpen}
-        onCancel={() => setMdlModalOpen(false)}
-        footer={[
-          <Button key="close" onClick={() => setMdlModalOpen(false)}>
-            Close
-          </Button>,
-          <Button
-            key="copy"
-            type="primary"
-            style={{ background: 'var(--openarp-primary)', borderColor: 'var(--openarp-primary)' }}
-            onClick={() => {
-              navigator.clipboard?.writeText(exportedMdlContent);
-              message.success('WrenAI MDL JSON copied to clipboard!');
-            }}
-          >
-            Copy MDL JSON
-          </Button>,
-        ]}
-        width={700}
-      >
-        <Alert
-          message="100% WrenAI MDL Compatible Semantic Definition"
-          description="This domain model is fully structured into Models, Relationships, and Predefined Metrics. OpenARP's TypeScript Semantic Engine directly ingests this format for hallucination-free Text-to-SQL."
-          type="info"
-          showIcon
-          style={{ marginBottom: 16 }}
-        />
-        <div
-          style={{
-            maxHeight: 400,
-            overflowY: 'auto',
-            background: 'var(--openarp-surface-secondary)',
-            border: '1px solid var(--openarp-border)',
-            borderRadius: 6,
-            padding: 14,
-            fontFamily: 'monospace',
-            fontSize: 12,
-            whiteSpace: 'pre-wrap',
-            color: 'var(--openarp-text-primary)',
-          }}
-        >
-          {exportedMdlContent}
-        </div>
-      </Modal>
+              {/* ConstraintSolver Conflicts & SemanticDriftGuard Panels */}
+              {compileResult && (
+                <Row gutter={[12, 12]}>
+                  {/* ConstraintSolver */}
+                  <Col xs={24} md={12}>
+                    <div
+                      style={{
+                        height: '100%',
+                        padding: 12,
+                        borderRadius: 8,
+                        background: 'var(--openarp-surface-secondary)',
+                        border:
+                          conflicts.length > 0
+                            ? '1px solid #ef4444'
+                            : '1px solid var(--openarp-border-subtle)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                        <Space size={6}>
+                          <SafetyCertificateOutlined
+                            style={{ color: conflicts.length > 0 ? '#ef4444' : '#10b981' }}
+                          />
+                          <Text strong style={{ fontSize: 12 }}>
+                            ConstraintSolver 冲突检测
+                          </Text>
+                        </Space>
+                        <Tag color={conflicts.length > 0 ? 'error' : 'success'} style={{ margin: 0, fontSize: 10 }}>
+                          {conflicts.length} 项
+                        </Tag>
+                      </div>
+
+                      {conflicts.length === 0 ? (
+                        <Text style={{ fontSize: 11, color: '#10b981' }}>
+                          ✓ 形式化约束求解通过：无数学互斥、死锁或阴影覆盖规则，允许热发布。
+                        </Text>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          <Alert
+                            type="error"
+                            showIcon
+                            message="检测到约束冲突，已禁止发布"
+                            style={{ padding: '6px 10px', fontSize: 11 }}
+                          />
+                          {conflicts.map((c, idx) => (
+                            <div
+                              key={idx}
+                              style={{
+                                padding: '8px 10px',
+                                borderRadius: 6,
+                                background: 'var(--openarp-surface)',
+                                border: '1px solid rgba(239,68,68,0.35)',
+                                fontSize: 11,
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                                <Text strong style={{ fontFamily: 'monospace', fontSize: 11 }}>
+                                  {c.ruleA} × {c.ruleB}
+                                </Text>
+                                <Tag color="error" style={{ margin: 0, fontSize: 10 }}>
+                                  {c.conflictType} ({c.severity})
+                                </Tag>
+                              </div>
+                              <div style={{ color: 'var(--openarp-text-secondary)', marginBottom: 6 }}>
+                                {c.description}
+                              </div>
+                              {c.suggestedFix && (
+                                <div
+                                  style={{
+                                    padding: '6px 8px',
+                                    borderRadius: 4,
+                                    background: isDark ? 'rgba(59,130,246,0.12)' : '#eff6ff',
+                                    color: isDark ? '#93c5fd' : '#1e40af',
+                                  }}
+                                >
+                                  <div>修正建议: {c.suggestedFix}</div>
+                                  <Button
+                                    type="link"
+                                    size="small"
+                                    style={{ padding: 0, height: 'auto', fontSize: 11, marginTop: 2 }}
+                                    onClick={() =>
+                                      setIntentText((prev) =>
+                                        prev ? `${prev}\n[冲突修正]: ${c.suggestedFix}` : c.suggestedFix || '',
+                                      )
+                                    }
+                                  >
+                                    采纳建议到编译器输入框 →
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </Col>
+
+                  {/* SemanticDriftGuard */}
+                  <Col xs={24} md={12}>
+                    <div
+                      style={{
+                        height: '100%',
+                        padding: 12,
+                        borderRadius: 8,
+                        background: 'var(--openarp-surface-secondary)',
+                        border: hasBlockingDrift
+                          ? '1px solid #ef4444'
+                          : driftReport?.hasDrift
+                          ? '1px solid #f59e0b'
+                          : '1px solid var(--openarp-border-subtle)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                        <Space size={6}>
+                          <WarningOutlined
+                            style={{
+                              color: hasBlockingDrift
+                                ? '#ef4444'
+                                : driftReport?.hasDrift
+                                ? '#f59e0b'
+                                : '#10b981',
+                            }}
+                          />
+                          <Text strong style={{ fontSize: 12 }}>
+                            SemanticDriftGuard 防漂移守卫
+                          </Text>
+                        </Space>
+                        <Tag
+                          color={
+                            !driftReport
+                              ? 'default'
+                              : hasBlockingDrift
+                              ? 'error'
+                              : driftReport.hasDrift
+                              ? 'warning'
+                              : 'success'
+                          }
+                          style={{ margin: 0, fontSize: 10 }}
+                        >
+                          {!driftReport
+                            ? '待检测'
+                            : hasBlockingDrift
+                            ? '阻断'
+                            : driftReport.hasDrift
+                            ? '存在警告'
+                            : '安全'}
+                        </Tag>
+                      </div>
+
+                      {!driftReport ? (
+                        <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>
+                          后端暂未返回 driftReport 详情。
+                        </Text>
+                      ) : !driftReport.hasDrift &&
+                        (!driftReport.warnings || driftReport.warnings.length === 0) &&
+                        (!driftReport.violations || driftReport.violations.length === 0) ? (
+                        <Text style={{ fontSize: 11, color: '#10b981' }}>
+                          ✓ {driftReport.summary || '未检测到核心实体丢失、字段破坏性变更或高危规则降级。'}
+                        </Text>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11 }}>
+                          {driftReport.summary && (
+                            <Text style={{ fontSize: 11, color: 'var(--openarp-text-primary)' }}>
+                              {driftReport.summary}
+                            </Text>
+                          )}
+                          {(driftReport.droppedEntities || []).map((ent) => (
+                            <Tag key={ent} color="error" style={{ margin: 0 }}>
+                              丢失实体: {ent}
+                            </Tag>
+                          ))}
+                          {(driftReport.breakingFieldChanges || []).map((bf, i) => (
+                            <div key={i} style={{ color: '#ef4444' }}>
+                              • [{bf.entity}.{bf.field}] {bf.issue}
+                            </div>
+                          ))}
+                          {(driftReport.weakenedRules || []).map((wr, i) => (
+                            <div key={i} style={{ color: '#f59e0b' }}>
+                              • 规则降级 [{wr.code}]: {wr.from} → {wr.to} ({wr.reason})
+                            </div>
+                          ))}
+                          {(driftReport.violations || []).map((v, i) => (
+                            <div key={i} style={{ color: v.severity === 'error' ? '#ef4444' : '#f59e0b' }}>
+                              • [{v.type}] {v.message}
+                            </div>
+                          ))}
+                          {(driftReport.warnings || []).map((w, i) => (
+                            <div key={i} style={{ color: 'var(--openarp-text-secondary)' }}>
+                              • {w}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </Col>
+                </Row>
+              )}
+            </div>
+
+            {/* Right Panel Footer: Hot Publish Action */}
+            <div
+              style={{
+                padding: '12px 16px',
+                background: 'var(--openarp-surface-secondary)',
+                borderTop: '1px solid var(--openarp-border)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 10,
+              }}
+            >
+              <Text style={{ fontSize: 11, color: 'var(--openarp-text-secondary)' }}>
+                {!compileResult
+                  ? '请先运行「编译 Diff」完成约束求解与防漂移校验'
+                  : conflicts.length > 0
+                  ? '⚠️ 存在冲突规则，请按 ConstraintSolver 建议修正并重新编译后发布'
+                  : hasBlockingDrift
+                  ? '⚠️ SemanticDriftGuard 检测到破坏性漂移，已禁止热发布'
+                  : '✓ 约束求解与防漂移校验均已通过，可执行增量热发布'}
+              </Text>
+
+              <Space>
+                {compileResult && (
+                  <Button
+                    size="middle"
+                    onClick={() => {
+                      setCompileResult(null);
+                      setPublishResult(null);
+                      setCompileError(null);
+                    }}
+                  >
+                    清空结果
+                  </Button>
+                )}
+                <Tooltip
+                  title={
+                    !compileResult
+                      ? '请先编译 Diff'
+                      : conflicts.length > 0
+                      ? 'ConstraintSolver 检测到约束冲突，禁止发布'
+                      : hasBlockingDrift
+                      ? 'SemanticDriftGuard 检测到阻断性漂移，禁止发布'
+                      : '增量发布至运行时约束引擎并刷新 MDL'
+                  }
+                >
+                  <Button
+                    type="primary"
+                    size="middle"
+                    icon={<RocketOutlined />}
+                    disabled={!canPublish}
+                    loading={publishing}
+                    onClick={handleHotPublish}
+                    style={{ borderRadius: 6, fontWeight: 600 }}
+                  >
+                    增量编译并热发布
+                  </Button>
+                </Tooltip>
+              </Space>
+            </div>
+          </div>
+        </Col>
+      </Row>
     </div>
   );
 }

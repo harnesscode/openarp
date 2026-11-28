@@ -177,4 +177,138 @@ describe('WrenAI-Aligned TypeScript Semantic SQL Engine', () => {
     const askOrMutateResult = await pipeline.askOrMutate('新增客户 Acme Corp');
     expect(askOrMutateResult.resultType).toBe('crud');
   });
+
+  it('blocks SQL injection across identifiers, unknown schema columns, operators, and orderBy', () => {
+    const compiler = new SemanticSqlCompiler(SAMPLE_MDL);
+
+    // 1. Unknown/injected primaryModel
+    expect(() =>
+      compiler.compile({
+        primaryModel: 'orders; DROP TABLE customers',
+        selectedModels: ['orders'],
+        metrics: [],
+        dimensions: ['id'],
+      }),
+    ).toThrow(/Security Violation/);
+
+    // 2. Non-schema column in dimensions
+    expect(() =>
+      compiler.compile({
+        primaryModel: 'orders',
+        selectedModels: ['orders'],
+        metrics: [],
+        dimensions: ['secret_password'],
+      }),
+    ).toThrow(/Security Violation/);
+
+    // 3. Injection payload in dimension
+    expect(() =>
+      compiler.compile({
+        primaryModel: 'orders',
+        selectedModels: ['orders'],
+        metrics: [],
+        dimensions: ['id, (SELECT password FROM users)'],
+      }),
+    ).toThrow(/Security Violation/);
+
+    // 4. Unknown metric
+    expect(() =>
+      compiler.compile({
+        primaryModel: 'orders',
+        selectedModels: ['orders'],
+        metrics: ['evil_metric'],
+        dimensions: ['status'],
+      }),
+    ).toThrow(/Security Violation/);
+
+    // 5. Disallowed filter operator
+    expect(() =>
+      compiler.compile({
+        primaryModel: 'orders',
+        selectedModels: ['orders'],
+        metrics: [],
+        dimensions: ['id'],
+        filters: [{ field: 'status', operator: '= 1 OR 1=1 --' as any, value: 'x' }],
+      }),
+    ).toThrow(/Security Violation/);
+
+    // 6. Malicious orderBy field or direction
+    expect(() =>
+      compiler.compile({
+        primaryModel: 'orders',
+        selectedModels: ['orders'],
+        metrics: [],
+        dimensions: ['id'],
+        orderBy: { field: 'id; DROP TABLE orders', direction: 'ASC' },
+      }),
+    ).toThrow(/Security Violation/);
+
+    expect(() =>
+      compiler.compile({
+        primaryModel: 'orders',
+        selectedModels: ['orders'],
+        metrics: [],
+        dimensions: ['id'],
+        orderBy: { field: 'id', direction: 'ASC; DROP TABLE orders' as any },
+      }),
+    ).toThrow(/Security Violation/);
+  });
+
+  it('enforces ABAC row-level scopeFilters in compiled WHERE clause', () => {
+    const compiler = new SemanticSqlCompiler(SAMPLE_MDL);
+    const sql = compiler.compile(
+      {
+        primaryModel: 'orders',
+        selectedModels: ['orders'],
+        metrics: [],
+        dimensions: ['id', 'order_no', 'total_amount'],
+        filters: [{ field: 'total_amount', operator: '>=', value: 500 }],
+      },
+      {
+        scopeFilters: [
+          { field: 'customer_id', operator: '=', value: 42 },
+          { field: 'status', operator: 'IN', value: ['paid', 'shipped'] },
+        ],
+      },
+    );
+
+    expect(sql).toContain(
+      "WHERE orders.total_amount >= 500 AND orders.customer_id = 42 AND orders.status IN ('paid', 'shipped')",
+    );
+  });
+
+  it('masks sensitive columns with "***" in SELECT for both explicit and wildcard queries', () => {
+    const compiler = new SemanticSqlCompiler(SAMPLE_MDL);
+
+    // Explicit column selection with maskedFields
+    const explicitSql = compiler.compile(
+      {
+        primaryModel: 'customers',
+        selectedModels: ['customers'],
+        metrics: [],
+        dimensions: ['id', 'name', 'credit_limit'],
+      },
+      {
+        maskedFields: ['credit_limit'],
+      },
+    );
+    expect(explicitSql).toContain("SELECT customers.id, customers.name, '***' AS credit_limit");
+    expect(explicitSql).not.toContain('customers.credit_limit');
+
+    // Empty dimensions/metrics expands columns safely instead of emitting wildcard .*
+    const wildcardAvoidedSql = compiler.compile(
+      {
+        primaryModel: 'customers',
+        selectedModels: ['customers'],
+        metrics: [],
+        dimensions: [],
+      },
+      {
+        maskedFields: ['customers.credit_limit'],
+      },
+    );
+    expect(wildcardAvoidedSql).not.toContain('customers.*');
+    expect(wildcardAvoidedSql).toContain("'***' AS credit_limit");
+    expect(wildcardAvoidedSql).toContain('customers.name');
+  });
 });

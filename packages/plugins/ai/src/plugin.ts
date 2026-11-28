@@ -1,4 +1,5 @@
 import { Plugin } from '@openarp/plugin';
+import * as aiCore from '@openarp/ai';
 import {
   LLMManager,
   OpenAIProvider,
@@ -16,16 +17,21 @@ import {
   MdlSchema,
   MdlModel,
   BlueprintGenerator,
+  createDecisionRecord,
   detectConstraintConflicts,
   checkSemanticDrift,
   verifyDecisionIntegrity,
   evaluateActionGuard,
+  computeBlueprintDiff,
+  DecisionSimulationEngine,
   EnterprisePermissionPipeline,
+  ApprovalManager,
   type PermissionMode,
   PROTECTED_SYSTEM_COLLECTIONS,
   PROTECTED_CRITICAL_FIELDS,
   FORBIDDEN_SYSTEM_PATHS,
 } from '@openarp/ai';
+import { randomUUID } from 'crypto';
 import type { Context, Next } from 'koa';
 
 
@@ -88,6 +94,133 @@ export default class AIPlugin extends Plugin {
   gateway?: AGUIGateway;
   currentMdlSchema?: MdlSchema;
   permissionPipeline: EnterprisePermissionPipeline = new EnterprisePermissionPipeline({ mode: 'default' });
+  private eeConnectorsInstance: any;
+  private eeSecurityInstance: any;
+  private eeGovernanceInstance: any;
+  private eeOutboxQueueInstance: any;
+  private modelGatewayInstance: any;
+  private mcpServerInstance: any;
+  private recordedTokensThisSession = 0;
+
+  private async loadEePackage(pkg: string): Promise<any | null> {
+    try {
+      return await import(pkg);
+    } catch {
+      return null;
+    }
+  }
+
+  private async getEeConnector(): Promise<any | null> {
+    if (!this.eeConnectorsInstance) {
+      const mod = await this.loadEePackage('@openarp-ee/connectors');
+      if (mod?.ExternalDataConnector) {
+        this.eeConnectorsInstance = new mod.ExternalDataConnector();
+      }
+    }
+    return this.eeConnectorsInstance || null;
+  }
+
+  private async getEeOutboxQueue(): Promise<any | null> {
+    if (!this.eeOutboxQueueInstance) {
+      const mod = await this.loadEePackage('@openarp-ee/connectors');
+      if (mod?.OutboxWriteQueue) {
+        const outboxRepo = this.db?.getRepository?.('arp_outbox');
+        this.eeOutboxQueueInstance = new mod.OutboxWriteQueue(
+          outboxRepo
+            ? {
+                save: async (rec: any) => outboxRepo.create({ values: rec }),
+                update: async (id: string, patch: any) =>
+                  outboxRepo.update({ filter: { id }, values: patch }),
+                findByIdempotencyKey: async (idempotencyKey: string) =>
+                  outboxRepo.findOne({ filter: { idempotencyKey } }),
+                list: async (filter?: any) =>
+                  outboxRepo.find({ filter: filter || {}, sort: ['-createdAt'] }),
+              }
+            : undefined
+        );
+      }
+    }
+    return this.eeOutboxQueueInstance || null;
+  }
+
+  private async getEeSecurityManager(): Promise<any | null> {
+    if (!this.eeSecurityInstance) {
+      const mod = await this.loadEePackage('@openarp-ee/security');
+      if (mod?.EnterpriseSecurityManager) {
+        this.eeSecurityInstance = new mod.EnterpriseSecurityManager();
+      }
+    }
+    return this.eeSecurityInstance || null;
+  }
+
+  private async getEeGovernanceManager(): Promise<any | null> {
+    if (!this.eeGovernanceInstance) {
+      const mod = await this.loadEePackage('@openarp-ee/governance');
+      if (mod?.TenantAgentGovernanceManager) {
+        this.eeGovernanceInstance = new mod.TenantAgentGovernanceManager();
+      }
+    }
+    return this.eeGovernanceInstance || null;
+  }
+
+  private async maskFieldsForPersona<T extends Record<string, any>>(
+    record: T,
+    persona: string,
+    maskedFields: string[] = ['costFloor']
+  ): Promise<T> {
+    if (!record || typeof record !== 'object' || persona === 'cfo') {
+      return record;
+    }
+    const sec = await this.getEeSecurityManager();
+    if (sec?.maskRecord) {
+      return sec.maskRecord(record, maskedFields);
+    }
+    const copy: Record<string, any> = { ...record };
+    const maskSet = new Set(maskedFields.map((f) => f.toLowerCase()));
+    for (const key of Object.keys(copy)) {
+      if (maskSet.has(key.toLowerCase())) {
+        copy[key] = '*** (ABAC 已脱敏)';
+      }
+    }
+    return copy as T;
+  }
+
+  private async recordMcpAuditLog(entry: {
+    source?: 'mcp' | 'permission_pipeline';
+    method: string;
+    toolName?: string;
+    persona?: string;
+    decision?: string;
+    auditSignature?: string;
+    requestPayload?: any;
+    responsePayload?: any;
+    status?: 'success' | 'error' | 'denied' | 'ask';
+    errorMessage?: string;
+    durationMs?: number;
+  }): Promise<void> {
+    try {
+      const repo = this.db?.getRepository?.('arp_mcp_audit_logs');
+      if (!repo) return;
+      await repo.create({
+        values: {
+          id: randomUUID(),
+          source: entry.source || 'mcp',
+          method: entry.method,
+          toolName: entry.toolName || null,
+          persona: entry.persona || null,
+          decision: entry.decision || 'allow',
+          auditSignature: entry.auditSignature || null,
+          requestPayload: entry.requestPayload ?? null,
+          responsePayload: entry.responsePayload ?? null,
+          status: entry.status || 'success',
+          errorMessage: entry.errorMessage || null,
+          durationMs: entry.durationMs ?? 0,
+        },
+      });
+    } catch {
+      // Non-fatal if DB table not synced yet
+    }
+  }
 
 
   async load(): Promise<void> {
@@ -157,6 +290,77 @@ export default class AIPlugin extends Plugin {
       ],
     });
 
+    // Define Fusion ARP persistent collections
+    if (!this.db.hasCollection('arp_decisions')) {
+      this.defineCollection({
+        name: 'arp_decisions',
+        title: 'ARP Decisions',
+        tableName: 'arp_decisions',
+        fields: [
+          { name: 'id', type: 'string', primaryKey: true },
+          { name: 'title', type: 'string', allowNull: false },
+          { name: 'scenarioPrompt', type: 'text', allowNull: false },
+          { name: 'employeeRole', type: 'string', defaultValue: 'cfo' },
+          { name: 'status', type: 'string', defaultValue: 'pending' },
+          { name: 'diagnosis', type: 'text', allowNull: true },
+          { name: 'executiveSummary', type: 'text', allowNull: true },
+          { name: 'evidence', type: 'jsonb', defaultValue: [] },
+          { name: 'scenarios', type: 'jsonb', defaultValue: [] },
+          { name: 'recommendedScenarioId', type: 'string', allowNull: true },
+          { name: 'selectedOptionId', type: 'string', allowNull: true },
+          { name: 'sliderLabel', type: 'string', allowNull: true },
+          { name: 'sliderValue', type: 'float', allowNull: true },
+          { name: 'costFloor', type: 'float', allowNull: true },
+          { name: 'estimatedImpactCny', type: 'float', defaultValue: 0 },
+          { name: 'channel', type: 'string', allowNull: true },
+          { name: 'provenanceHash', type: 'string', allowNull: true },
+          { name: 'provenanceRecord', type: 'jsonb', defaultValue: null },
+          { name: 'approvedAt', type: 'date', allowNull: true },
+        ],
+      });
+    }
+
+    if (!this.db.hasCollection('arp_outbox')) {
+      this.defineCollection({
+        name: 'arp_outbox',
+        title: 'ARP Outbox',
+        tableName: 'arp_outbox',
+        fields: [
+          { name: 'id', type: 'string', primaryKey: true },
+          { name: 'decisionId', type: 'string', allowNull: false },
+          { name: 'targetSystem', type: 'string', allowNull: false },
+          { name: 'payload', type: 'jsonb', defaultValue: {} },
+          { name: 'idempotencyKey', type: 'string', unique: true, allowNull: false },
+          { name: 'approvalToken', type: 'string', allowNull: false },
+          { name: 'status', type: 'string', defaultValue: 'pending' },
+          { name: 'externalVoucherNo', type: 'string', allowNull: true },
+          { name: 'error', type: 'text', allowNull: true },
+        ],
+      });
+    }
+
+    if (!this.db.hasCollection('arp_mcp_audit_logs')) {
+      this.defineCollection({
+        name: 'arp_mcp_audit_logs',
+        title: 'ARP MCP & Security Audit Logs',
+        tableName: 'arp_mcp_audit_logs',
+        fields: [
+          { name: 'id', type: 'string', primaryKey: true },
+          { name: 'source', type: 'string', defaultValue: 'mcp' },
+          { name: 'method', type: 'string', allowNull: false },
+          { name: 'toolName', type: 'string', allowNull: true },
+          { name: 'persona', type: 'string', allowNull: true },
+          { name: 'decision', type: 'string', defaultValue: 'allow' },
+          { name: 'auditSignature', type: 'string', allowNull: true },
+          { name: 'requestPayload', type: 'jsonb', defaultValue: null },
+          { name: 'responsePayload', type: 'jsonb', defaultValue: null },
+          { name: 'status', type: 'string', defaultValue: 'success' },
+          { name: 'errorMessage', type: 'text', allowNull: true },
+          { name: 'durationMs', type: 'integer', defaultValue: 0 },
+        ],
+      });
+    }
+
     // ── LLM setup ───────────────────────────────────────────────────────────
 
     this.llm = new LLMManager();
@@ -181,7 +385,15 @@ export default class AIPlugin extends Plugin {
       );
     }
 
-    this.llm.registerProvider(new MockLLMProvider());
+    if (process.env.NODE_ENV === 'test' || process.env.OPENARP_ALLOW_MOCK_LLM === 'true') {
+      this.llm.registerProvider(new MockLLMProvider());
+    }
+
+    const GatewayCtor = (aiCore as any).EnterpriseModelGateway;
+    if (typeof GatewayCtor === 'function') {
+      this.modelGatewayInstance = new GatewayCtor(this.llm);
+      (this.app as any).modelGateway = this.modelGatewayInstance;
+    }
 
     // Load persisted providers from DB
     await this.loadDbProviders();
@@ -306,7 +518,7 @@ export default class AIPlugin extends Plugin {
     // ── REST routes ─────────────────────────────────────────────────────────
 
     this.app.use(async (ctx: Context, next: Next) => {
-      if (!ctx.path.startsWith('/api/ai')) {
+      if (!ctx.path.startsWith('/api/ai') && ctx.path !== '/api/mcp/rpc') {
         return next();
       }
 
@@ -1015,6 +1227,7 @@ You MUST return two parts in your response:
       }
 
       if (ctx.path === '/api/ai/permissions/mode' && ctx.method === 'POST') {
+        if (!aiRequireAdmin(ctx)) return;
         const { mode } = (ctx as any).request.body ?? {};
         const validModes: PermissionMode[] = ['default', 'acceptSafe', 'autoClassifier', 'dontAsk', 'bypassPermissions'];
         if (!mode || !validModes.includes(mode)) {
@@ -1260,7 +1473,7 @@ You MUST return two parts in your response:
         };
       };
 
-      if (ctx.path === '/api/ai/semantic/mdl' && ctx.method === 'GET') {
+      if ((ctx.path === '/api/ai/semantic/mdl' || ctx.path === '/api/ai/semantic/schema') && ctx.method === 'GET') {
         ctx.body = { data: this.currentMdlSchema || getDefaultMdl() };
         return;
       }
@@ -1277,11 +1490,21 @@ You MUST return two parts in your response:
         return;
       }
 
-      if (ctx.path === '/api/ai/semantic/sync' && ctx.method === 'POST') {
-        const { blueprint, schema } = (ctx as any).request.body ?? {};
+      if ((ctx.path === '/api/ai/semantic/sync' || ctx.path === '/api/ai/semantic/sync-blueprint') && ctx.method === 'POST') {
+        const { blueprint, schema, source } = (ctx as any).request.body ?? {};
         if (schema) {
           this.currentMdlSchema = schema;
           ctx.body = { success: true, message: 'MDL Schema synced successfully', data: this.currentMdlSchema };
+          return;
+        }
+
+        if (source === 'database' || (!blueprint && !schema)) {
+          this.currentMdlSchema = getDefaultMdl();
+          ctx.body = {
+            success: true,
+            message: `已从数据库同步 ${this.currentMdlSchema.models.length} 个实体的最新 MDL Schema`,
+            data: this.currentMdlSchema,
+          };
           return;
         }
 
@@ -1371,24 +1594,17 @@ You MUST return two parts in your response:
 
         const dbExecutor = {
           query: async (sql: string) => {
-            if (this.db?.sequelize?.query) {
-              try {
-                const [results] = await this.db.sequelize.query(sql);
-                if (Array.isArray(results) && results.length > 0) return results;
-              } catch {}
+            if (!this.db?.sequelize?.query) {
+              throw new Error('Database connection is not initialized');
             }
-            // Mock sample data if table does not physically exist yet
-            return [
-              { id: 1, name: 'Acme Global Corp', credit_limit: 5000000, status: 'active', order_no: 'ORD-2026-001', total_amount: 125000 },
-              { id: 2, name: 'Tencent Tech Ltd', credit_limit: 8000000, status: 'active', order_no: 'ORD-2026-002', total_amount: 340000 },
-              { id: 3, name: 'Alibaba Cloud Inc', credit_limit: 12000000, status: 'active', order_no: 'ORD-2026-003', total_amount: 680000 },
-            ];
+            const [results] = await this.db.sequelize.query(sql);
+            return Array.isArray(results) ? results : [];
           },
           execute: async (sql: string) => {
-            if (this.db?.sequelize?.query) {
-              await this.db.sequelize.query(sql);
-              return 1;
+            if (!this.db?.sequelize?.query) {
+              throw new Error('Database connection is not initialized');
             }
+            await this.db.sequelize.query(sql);
             return 1;
           },
         };
@@ -1442,6 +1658,730 @@ You MUST return two parts in your response:
         } catch (err: any) {
           ctx.status = 500;
           ctx.body = { errors: [{ message: err.message, code: 'SEMANTIC_CRUD_ERROR' }] };
+        }
+        return;
+      }
+
+      // ── Fusion Decision, Dual-Graph, Blueprint Diff/Publish, MCP & Credits Routes ──
+
+      // GET /api/ai/decisions — List persisted AI decisions with persona ABAC masking
+      if (ctx.path === '/api/ai/decisions' && ctx.method === 'GET') {
+        try {
+          const repo = this.db.getRepository('arp_decisions');
+          if (!repo) {
+            ctx.status = 500;
+            ctx.body = { errors: [{ message: 'Collection "arp_decisions" is not initialized', code: 'COLLECTION_NOT_FOUND' }] };
+            return;
+          }
+
+          const employeeRole = typeof (ctx as any).query?.employeeRole === 'string'
+            ? (ctx as any).query.employeeRole.trim()
+            : '';
+          const personaHeader = String((ctx as any).get?.('x-openarp-persona') || 'cfo').toLowerCase();
+          const persona = (['cfo', 'sales', 'mcp'].includes(personaHeader) ? personaHeader : 'sales') as 'cfo' | 'sales' | 'mcp';
+
+          const allRows: any[] = await repo.find({
+            filter: employeeRole ? { employeeRole } : {},
+            sort: ['-createdAt'],
+          });
+
+          const maskedRows = await Promise.all(
+            allRows.map(async (row) => {
+              const sanitized = await this.maskFieldsForPersona(row, persona, ['costFloor']);
+              if (persona !== 'cfo' && sanitized.costFloor === undefined) {
+                sanitized.costFloor = '*** (ABAC 已脱敏)';
+              }
+              return sanitized;
+            })
+          );
+
+          const totalSavedCny = allRows
+            .filter((r) => r.status === 'approved')
+            .reduce((sum, r) => sum + (Number(r.estimatedImpactCny) || 0), 0);
+          const pendingCount = allRows.filter((r) => r.status === 'pending').length;
+
+          ctx.body = {
+            data: maskedRows,
+            meta: {
+              totalSavedCny,
+              pendingCount,
+              totalCount: maskedRows.length,
+              persona,
+            },
+          };
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = { errors: [{ message: err.message, code: 'DECISIONS_LIST_ERROR' }] };
+        }
+        return;
+      }
+
+      // POST /api/ai/decisions — Run DecisionSimulationEngine and persist briefing
+      if (ctx.path === '/api/ai/decisions' && ctx.method === 'POST') {
+        const body = (ctx as any).request.body ?? {};
+        const {
+          scenarioPrompt,
+          employeeRole = 'cfo',
+          sliderLabel,
+          collections: requestedCollections,
+          externalSourceIds,
+          constraints,
+        } = body;
+
+        if (!scenarioPrompt || typeof scenarioPrompt !== 'string') {
+          ctx.status = 400;
+          ctx.body = { errors: [{ message: 'scenarioPrompt is required', code: 'VALIDATION_ERROR' }] };
+          return;
+        }
+
+        try {
+          const repo = this.db.getRepository('arp_decisions');
+          if (!repo) {
+            ctx.status = 500;
+            ctx.body = { errors: [{ message: 'Collection "arp_decisions" is not initialized', code: 'COLLECTION_NOT_FOUND' }] };
+            return;
+          }
+
+          const dbCollections = (this.db?.getCollections?.() || [])
+            .map((c: any) => c.name)
+            .filter((n: string) => !['aiProviders', 'agentSessions', 'agentCheckpoints', 'agentTraces', 'arp_decisions', 'arp_outbox', 'arp_mcp_audit_logs'].includes(n));
+
+          const targetCollections: string[] = Array.isArray(requestedCollections) && requestedCollections.length > 0
+            ? requestedCollections
+            : dbCollections;
+
+          const allowMock = process.env.NODE_ENV === 'test' || process.env.OPENARP_ALLOW_MOCK_LLM === 'true';
+          const availableProviders = this.llm.listProviders().filter((p) => allowMock || p !== 'mock');
+
+          if (availableProviders.length === 0 && targetCollections.length === 0) {
+            ctx.status = 400;
+            ctx.body = {
+              errors: [{
+                message: 'No configured LLM provider or business collections available to simulate decision',
+                code: 'NO_SIMULATION_INPUT',
+              }],
+            };
+            return;
+          }
+
+          const eeConnector = await this.getEeConnector();
+          const engine = new DecisionSimulationEngine(
+            availableProviders.length > 0 ? this.llm : undefined,
+            this.db,
+            eeConnector || undefined
+          );
+
+          const report = await engine.diagnoseAndSimulate({
+            goal: scenarioPrompt,
+            collections: targetCollections,
+            externalSourceIds: Array.isArray(externalSourceIds) ? externalSourceIds : undefined,
+            constraints,
+          });
+
+          const recommended =
+            report.scenarios.find((s) => s.id === report.recommendedScenarioId) || report.scenarios[0];
+
+          const costFloor = recommended?.financialImpact?.estimatedCost ?? 0;
+          const estimatedImpactCny = recommended?.financialImpact?.netProfit ?? 0;
+
+          const created = await repo.create({
+            values: {
+              id: report.id,
+              title: report.approvalPayload?.title || scenarioPrompt.slice(0, 80),
+              scenarioPrompt,
+              employeeRole,
+              status: 'pending',
+              diagnosis: report.diagnosis,
+              executiveSummary: report.executiveSummary,
+              evidence: report.evidence,
+              scenarios: report.scenarios,
+              recommendedScenarioId: report.recommendedScenarioId,
+              selectedOptionId: null,
+              sliderLabel: sliderLabel || null,
+              sliderValue: null,
+              costFloor,
+              estimatedImpactCny,
+              channel: null,
+              provenanceHash: null,
+              provenanceRecord: null,
+              approvedAt: null,
+            },
+          });
+
+          ctx.body = { data: created };
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = { errors: [{ message: err.message, code: 'DECISION_SIMULATE_ERROR' }] };
+        }
+        return;
+      }
+
+      // POST /api/ai/decisions/:id/approve — Approve decision, sign RFC 8785 SHA-256 provenance & enqueue outbox
+      const decisionApproveMatch = ctx.path.match(/^\/api\/ai\/decisions\/([^/]+)\/approve$/);
+      if (decisionApproveMatch && ctx.method === 'POST') {
+        const decisionId = decodeURIComponent(decisionApproveMatch[1]);
+        const { selectedOptionId, sliderValue, channel, idempotencyKey: customIdempotencyKey } =
+          (ctx as any).request.body ?? {};
+
+        if (!selectedOptionId) {
+          ctx.status = 400;
+          ctx.body = { errors: [{ message: 'selectedOptionId is required', code: 'VALIDATION_ERROR' }] };
+          return;
+        }
+
+        try {
+          const decisionRepo = this.db.getRepository('arp_decisions');
+          const outboxRepo = this.db.getRepository('arp_outbox');
+          if (!decisionRepo || !outboxRepo) {
+            ctx.status = 500;
+            ctx.body = { errors: [{ message: 'ARP decision/outbox collections are not initialized', code: 'COLLECTION_NOT_FOUND' }] };
+            return;
+          }
+
+          const existing = await decisionRepo.findOne({ filter: { id: decisionId } });
+          if (!existing) {
+            ctx.status = 404;
+            ctx.body = { errors: [{ message: `Decision "${decisionId}" not found`, code: 'NOT_FOUND' }] };
+            return;
+          }
+
+          const scenarios = Array.isArray(existing.scenarios) ? existing.scenarios : [];
+          const selectedScenario = scenarios.find((s: any) => s.id === selectedOptionId) || scenarios[0];
+
+          const decisionSpec: any = {
+            entities: [
+              {
+                name: 'arp_decisions',
+                label: existing.title || 'ARP Decision',
+                fields: [
+                  { name: 'id', type: 'string', label: 'ID' },
+                  { name: 'selectedOptionId', type: 'string', label: 'Selected Option' },
+                  { name: 'sliderValue', type: 'number', label: existing.sliderLabel || 'Slider' },
+                ],
+              },
+            ],
+            actions: (selectedScenario?.actionSteps || []).map((step: any, idx: number) => ({
+              name: `${step.actionType}_${idx + 1}`,
+              label: step.description || step.actionType,
+              type: step.actionType,
+              riskLevel: (selectedScenario?.riskScore ?? 0.3) > 0.6 ? 'high' : 'medium',
+            })),
+            rules: [],
+          };
+
+          const author =
+            (ctx as any).state?.currentUser?.username ||
+            (ctx as any).state?.currentUser?.id ||
+            existing.employeeRole ||
+            'cfo';
+
+          const provenanceRecord = createDecisionRecord({
+            version: '1.0.0',
+            author: String(author),
+            authorRole: existing.employeeRole || 'executive',
+            intentText: existing.scenarioPrompt || existing.title,
+            rationale: existing.executiveSummary || 'Executive approval of simulated decision option.',
+            diffSummary: `Approved option [${selectedOptionId}]${sliderValue !== undefined ? ` with slider=${sliderValue}` : ''}`,
+            spec: decisionSpec,
+            humanSignOff: {
+              signedBy: String(author),
+              signedAt: new Date().toISOString(),
+              notes: channel ? `Target channel: ${channel}` : undefined,
+            },
+          });
+
+          const estimatedImpactCny =
+            selectedScenario?.financialImpact?.netProfit ?? existing.estimatedImpactCny ?? 0;
+
+          const updatedRows = await decisionRepo.update({
+            filter: { id: decisionId },
+            values: {
+              status: 'approved',
+              selectedOptionId,
+              sliderValue: sliderValue !== undefined ? Number(sliderValue) : existing.sliderValue,
+              channel: channel || existing.channel || 'erp_outbox',
+              estimatedImpactCny,
+              provenanceHash: provenanceRecord.provenanceHash,
+              provenanceRecord,
+              approvedAt: new Date(),
+            },
+          });
+          const updatedDecision = updatedRows?.[0] || (await decisionRepo.findOne({ filter: { id: decisionId } }));
+
+          const targetSystem = channel || 'erp_outbox';
+          const idempotencyKey =
+            typeof customIdempotencyKey === 'string' && customIdempotencyKey.trim()
+              ? customIdempotencyKey.trim()
+              : `decision:${decisionId}:${selectedOptionId}:${targetSystem}`;
+          const approvalToken = provenanceRecord.provenanceHash.slice(0, 32);
+          const outboxPayload = {
+            decisionId,
+            selectedOptionId,
+            sliderValue: sliderValue ?? null,
+            actionSteps: selectedScenario?.actionSteps || [],
+            provenanceHash: provenanceRecord.provenanceHash,
+          };
+
+          let outboxRecord: any;
+          const outboxQueue = await this.getEeOutboxQueue();
+          if (outboxQueue) {
+            outboxRecord = await outboxQueue.enqueue({
+              decisionId,
+              targetSystem,
+              payload: outboxPayload,
+              idempotencyKey,
+              approvalToken,
+            });
+          } else {
+            const existingOutbox = await outboxRepo.findOne({ filter: { idempotencyKey } });
+            outboxRecord =
+              existingOutbox ||
+              (await outboxRepo.create({
+                values: {
+                  id: `outbox_${randomUUID().slice(0, 12)}`,
+                  decisionId,
+                  targetSystem,
+                  payload: outboxPayload,
+                  idempotencyKey,
+                  approvalToken,
+                  status: 'pending',
+                },
+              }));
+          }
+
+          ctx.body = {
+            data: {
+              decision: updatedDecision,
+              outbox: outboxRecord,
+              provenanceHash: provenanceRecord.provenanceHash,
+            },
+          };
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = { errors: [{ message: err.message, code: 'DECISION_APPROVE_ERROR' }] };
+        }
+        return;
+      }
+
+      // GET /api/ai/dual-graph — Build real Dual-Graph topology from DB, EE connectors & ARP decisions
+      if (ctx.path === '/api/ai/dual-graph' && ctx.method === 'GET') {
+        try {
+          const eeConnector = await this.getEeConnector();
+          const externalSources: any[] = eeConnector?.listSources?.() || [];
+          const externalNodes = externalSources.map((s) => ({
+            id: `ext:${s.id}`,
+            sourceId: s.id,
+            name: s.name,
+            type: s.type,
+            status: s.status ?? (s.endpoint ? 'configured' : 'unconfigured'),
+            endpoint: s.endpoint || null,
+          }));
+
+          const internalNodeMap = new Map<string, any>();
+          const dbCollections = this.db?.getCollections?.() || [];
+          for (const col of dbCollections) {
+            internalNodeMap.set(col.name, {
+              id: `int:${col.name}`,
+              name: col.name,
+              title: col.options?.title || col.name,
+              fieldsCount: (col.getFields?.() || []).length,
+              source: 'database',
+            });
+          }
+          if (this.currentMdlSchema?.models) {
+            for (const m of this.currentMdlSchema.models) {
+              if (!internalNodeMap.has(m.name)) {
+                internalNodeMap.set(m.name, {
+                  id: `int:${m.name}`,
+                  name: m.name,
+                  title: m.description || m.name,
+                  fieldsCount: (m.columns || []).length,
+                  source: 'mdl',
+                });
+              }
+            }
+          }
+          const internalNodes = Array.from(internalNodeMap.values());
+
+          const decisionRepo = this.db?.getRepository?.('arp_decisions');
+          const decisions: any[] = decisionRepo ? await decisionRepo.find({ sort: ['-createdAt'] }) : [];
+          const pnlNodes = decisions.map((d) => ({
+            id: `pnl:${d.id}`,
+            decisionId: d.id,
+            title: d.title,
+            status: d.status,
+            estimatedImpactCny: d.estimatedImpactCny ?? 0,
+            provenanceHash: d.provenanceHash || null,
+          }));
+
+          const edges: Array<{ id: string; source: string; target: string; label: string; kind: string }> = [];
+
+          if (this.currentMdlSchema?.relationships) {
+            for (const rel of this.currentMdlSchema.relationships) {
+              if (rel.models?.length >= 2) {
+                edges.push({
+                  id: `rel:${rel.name}`,
+                  source: `int:${rel.models[0]}`,
+                  target: `int:${rel.models[1]}`,
+                  label: rel.joinType || rel.name,
+                  kind: 'mdl_relationship',
+                });
+              }
+            }
+          }
+
+          if (this.currentMdlSchema?.metrics) {
+            for (const metric of this.currentMdlSchema.metrics) {
+              if (metric.baseModel && pnlNodes.length > 0) {
+                edges.push({
+                  id: `metric:${metric.name}`,
+                  source: `int:${metric.baseModel}`,
+                  target: pnlNodes[0].id,
+                  label: metric.name,
+                  kind: 'pnl_metric',
+                });
+              }
+            }
+          }
+
+          for (const d of decisions) {
+            if (d.channel && externalSources.some((s) => s.id === d.channel)) {
+              edges.push({
+                id: `outbox:${d.id}:${d.channel}`,
+                source: `pnl:${d.id}`,
+                target: `ext:${d.channel}`,
+                label: 'outbox_writeback',
+                kind: 'writeback',
+              });
+            }
+          }
+
+          ctx.body = {
+            data: {
+              externalNodes,
+              internalNodes,
+              pnlNodes,
+              edges,
+              summary: {
+                externalCount: externalNodes.length,
+                internalCount: internalNodes.length,
+                pnlCount: pnlNodes.length,
+                edgeCount: edges.length,
+                generatedAt: new Date().toISOString(),
+              },
+            },
+          };
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = { errors: [{ message: err.message, code: 'DUAL_GRAPH_ERROR' }] };
+        }
+        return;
+      }
+
+      // POST /api/ai/blueprint/compile-diff — Compile intent into Blueprint + conflict/drift/diff analysis
+      if (ctx.path === '/api/ai/blueprint/compile-diff' && ctx.method === 'POST') {
+        const { intent, currentBlueprint, provider } = (ctx as any).request.body ?? {};
+        if (!intent || typeof intent !== 'string') {
+          ctx.status = 400;
+          ctx.body = { errors: [{ message: 'intent is required', code: 'VALIDATION_ERROR' }] };
+          return;
+        }
+
+        try {
+          const genResult = currentBlueprint
+            ? await this.blueprintGenerator.refine(currentBlueprint, intent, provider)
+            : await this.blueprintGenerator.generate({ description: intent, provider });
+
+          if (!genResult.success || !genResult.data?.blueprint) {
+            ctx.status = 422;
+            ctx.body = {
+              success: false,
+              errors: [{ message: genResult.error || 'Blueprint compilation failed', code: 'BLUEPRINT_COMPILE_ERROR' }],
+            };
+            return;
+          }
+
+          const compiledBlueprint = genResult.data.blueprint;
+          const newSpec = compiledBlueprint.spec;
+          const oldSpec = currentBlueprint?.spec;
+
+          const conflicts = detectConstraintConflicts(newSpec);
+          const driftReport = oldSpec
+            ? checkSemanticDrift(oldSpec, newSpec)
+            : {
+                hasDrift: false,
+                passed: true,
+                droppedEntities: [],
+                weakenedRules: [],
+                breakingFieldChanges: [],
+                warnings: [],
+                violations: [],
+                summary: 'Initial blueprint compilation; no baseline drift.',
+              };
+
+          const oldShape = this.blueprintToDiffShape(currentBlueprint);
+          const newShape = this.blueprintToDiffShape(compiledBlueprint);
+          const diff = computeBlueprintDiff(oldShape, newShape);
+          const diffLines = this.buildBlueprintDiffLines(diff, oldSpec, newSpec);
+
+          const blockingConflicts = conflicts.filter(
+            (c) => c.severity === 'critical' || c.severity === 'error'
+          );
+          const canPublish = blockingConflicts.length === 0 && !driftReport.hasDrift;
+
+          ctx.body = {
+            data: {
+              diffLines,
+              diff,
+              conflicts,
+              driftReport,
+              compiledBlueprint,
+              canPublish,
+            },
+          };
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = { errors: [{ message: err.message, code: 'BLUEPRINT_COMPILE_DIFF_ERROR' }] };
+        }
+        return;
+      }
+
+      // POST /api/ai/blueprint/publish — Validate & publish blueprint to Semantic Engine + DB
+      if (ctx.path === '/api/ai/blueprint/publish' && ctx.method === 'POST') {
+        const { blueprint } = (ctx as any).request.body ?? {};
+        if (!blueprint || !blueprint.spec) {
+          ctx.status = 400;
+          ctx.body = { errors: [{ message: 'blueprint with spec is required', code: 'VALIDATION_ERROR' }] };
+          return;
+        }
+
+        try {
+          const conflicts = detectConstraintConflicts(blueprint.spec);
+          const blocking = conflicts.filter((c) => c.severity === 'critical' || c.severity === 'error');
+          if (blocking.length > 0) {
+            ctx.status = 400;
+            ctx.body = {
+              errors: [{
+                message: `Cannot publish blueprint with ${blocking.length} blocking constraint conflict(s)`,
+                code: 'BLUEPRINT_CONFLICT_ERROR',
+                details: blocking,
+              }],
+            };
+            return;
+          }
+
+          const convertedSchema = this.convertBlueprintToMdl(blueprint);
+          this.currentMdlSchema = convertedSchema;
+
+          if (this.db) {
+            for (const m of convertedSchema.models) {
+              if (!this.db.hasCollection(m.name)) {
+                this.db.collection({
+                  name: m.name,
+                  title: m.description,
+                  fields: m.columns.map((c: any) => ({
+                    name: c.name,
+                    type: c.type === 'number' ? 'integer' : c.type === 'boolean' ? 'boolean' : 'string',
+                    primaryKey: c.name === 'id',
+                  })),
+                });
+              }
+            }
+          }
+
+          const author =
+            (ctx as any).state?.currentUser?.username ||
+            (ctx as any).state?.currentUser?.id ||
+            'Architect';
+          const provenance = createDecisionRecord({
+            version: blueprint.version || '1.0.0',
+            author: String(author),
+            intentText: blueprint.sourceText || blueprint.description || blueprint.name,
+            rationale: `Published blueprint [${blueprint.name || blueprint.code || 'custom'}] to MDL & runtime collections`,
+            diffSummary: `${convertedSchema.models.length} models published`,
+            spec: blueprint.spec,
+          });
+
+          ctx.body = {
+            data: {
+              version: blueprint.version || '1.0.0',
+              publishedAt: new Date().toISOString(),
+              mdlSchema: this.currentMdlSchema,
+              provenanceHash: provenance.provenanceHash,
+            },
+          };
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = { errors: [{ message: err.message, code: 'BLUEPRINT_PUBLISH_ERROR' }] };
+        }
+        return;
+      }
+
+      // POST /api/mcp/rpc — Standard JSON-RPC 2.0 MCP endpoint with persistent audit logging
+      if (ctx.path === '/api/mcp/rpc' && ctx.method === 'POST') {
+        const startMs = Date.now();
+        const rpcBody = (ctx as any).request.body ?? {};
+        const { jsonrpc, id = null, method, params = {} } = rpcBody;
+        const persona = String((ctx as any).get?.('x-openarp-persona') || 'mcp').toLowerCase();
+
+        if (jsonrpc !== '2.0' || !method || typeof method !== 'string') {
+          const errPayload = {
+            jsonrpc: '2.0',
+            id,
+            error: { code: -32600, message: 'Invalid Request: expected JSON-RPC 2.0 with string method' },
+          };
+          await this.recordMcpAuditLog({
+            source: 'mcp',
+            method: String(method || 'invalid'),
+            persona,
+            decision: 'deny',
+            requestPayload: rpcBody,
+            responsePayload: errPayload,
+            status: 'error',
+            errorMessage: errPayload.error.message,
+            durationMs: Date.now() - startMs,
+          });
+          ctx.status = 400;
+          ctx.body = errPayload;
+          return;
+        }
+
+        let responsePayload: any;
+        let status: 'success' | 'error' | 'denied' | 'ask' = 'success';
+        let decision = 'allow';
+        let auditSignature: string | undefined;
+        let errorMessage: string | undefined;
+        const toolName = method === 'tools/call' ? params?.name : undefined;
+
+        try {
+          const rpcResult = await this.dispatchMcpRpc(method, params, ctx, persona);
+          decision = rpcResult.decision || 'allow';
+          auditSignature = rpcResult.auditSignature;
+          if (rpcResult.error) {
+            status = decision === 'deny' ? 'denied' : decision === 'ask' ? 'ask' : 'error';
+            errorMessage = rpcResult.error.message;
+            responsePayload = { jsonrpc: '2.0', id, error: rpcResult.error };
+          } else {
+            responsePayload = { jsonrpc: '2.0', id, result: rpcResult.result };
+          }
+          ctx.body = responsePayload;
+        } catch (err: any) {
+          status = 'error';
+          errorMessage = err.message;
+          responsePayload = {
+            jsonrpc: '2.0',
+            id,
+            error: { code: -32603, message: err.message || 'Internal MCP error' },
+          };
+          ctx.status = 500;
+          ctx.body = responsePayload;
+        } finally {
+          await this.recordMcpAuditLog({
+            source: 'mcp',
+            method,
+            toolName,
+            persona,
+            decision,
+            auditSignature,
+            requestPayload: rpcBody,
+            responsePayload,
+            status,
+            errorMessage,
+            durationMs: Date.now() - startMs,
+          });
+        }
+        return;
+      }
+
+      // GET /api/ai/mcp/audit-logs — Read persisted MCP & PermissionPipeline audit logs
+      if (ctx.path === '/api/ai/mcp/audit-logs' && ctx.method === 'GET') {
+        try {
+          const repo = this.db.getRepository('arp_mcp_audit_logs');
+          if (!repo) {
+            ctx.status = 500;
+            ctx.body = { errors: [{ message: 'Collection "arp_mcp_audit_logs" is not initialized', code: 'COLLECTION_NOT_FOUND' }] };
+            return;
+          }
+          const q = (ctx as any).query || {};
+          const filter: Record<string, any> = {};
+          if (typeof q.source === 'string' && q.source) filter.source = q.source;
+          if (typeof q.method === 'string' && q.method) filter.method = q.method;
+          const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
+
+          const logs = await repo.find({
+            filter,
+            sort: ['-createdAt'],
+            limit,
+          });
+          ctx.body = { data: logs };
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = { errors: [{ message: err.message, code: 'MCP_AUDIT_LOGS_ERROR' }] };
+        }
+        return;
+      }
+
+      // GET /api/ai/credits/status — Real LLM token metering & EE governance budget status
+      if (ctx.path === '/api/ai/credits/status' && ctx.method === 'GET') {
+        try {
+          const tenantId = String((ctx as any).query?.tenantId || 'default');
+          const gov = await this.getEeGovernanceManager();
+
+          let dbTokensUsed = 0;
+          const checkpointRepo = this.db?.getRepository?.('agentCheckpoints');
+          if (checkpointRepo) {
+            const checkpoints: any[] = await checkpointRepo.find({ limit: 500 });
+            for (const cp of checkpoints) {
+              const tu = cp.tokenUsage;
+              if (tu && typeof tu === 'object') {
+                dbTokensUsed += Number(tu.totalTokens ?? tu.total_tokens ?? ((Number(tu.promptTokens) || 0) + (Number(tu.completionTokens) || 0)));
+              }
+            }
+          }
+
+          let gatewayStatus: any = null;
+          if (this.modelGatewayInstance?.getStatus) {
+            gatewayStatus = this.modelGatewayInstance.getStatus();
+          } else if (this.modelGatewayInstance?.getUsage) {
+            gatewayStatus = this.modelGatewayInstance.getUsage();
+          }
+
+          const govUsage = gov?.getUsageStats?.(tenantId)?.tokensUsed || 0;
+          const tokensUsed = Math.max(dbTokensUsed + this.recordedTokensThisSession, govUsage);
+          const policy = gov?.getTenantPolicy?.(tenantId);
+          const maxMonthlyTokens = policy?.agentQuota?.maxMonthlyTokens ?? 5_000_000;
+          const quotaCheck = gov?.checkQuotaWithGracefulDowngrade?.(tenantId, {
+            tokens: Math.max(0, tokensUsed - govUsage),
+          }) || {
+            allowed: true,
+            downgraded: tokensUsed >= maxMonthlyTokens * 0.8,
+            tier: tokensUsed >= maxMonthlyTokens * 0.8 ? 'economy' : 'full',
+            remainingMonthlyTokens: Math.max(0, maxMonthlyTokens - tokensUsed),
+          };
+
+          ctx.body = {
+            data: {
+              tenantId,
+              providers: this.llm.listProviders(),
+              defaultProvider: (this.llm as any).defaultProvider || null,
+              tokensUsed,
+              maxMonthlyTokens,
+              remainingTokens: Math.max(0, maxMonthlyTokens - tokensUsed),
+              utilizationPercent: maxMonthlyTokens > 0 ? Number(((tokensUsed / maxMonthlyTokens) * 100).toFixed(2)) : 0,
+              tier: quotaCheck.tier,
+              downgraded: gatewayStatus?.downgraded ?? quotaCheck.downgraded,
+              reason: quotaCheck.reason || null,
+              usedCredits: gatewayStatus?.usedCredits ?? 0,
+              totalCredits: gatewayStatus?.totalCredits ?? 80_000,
+              remainingCredits: gatewayStatus?.remainingCredits ?? 80_000,
+              activeTier: gatewayStatus?.activeTier ?? quotaCheck.tier,
+              byModel: gatewayStatus?.byModel ?? {},
+              gatewayStatus,
+            },
+          };
+        } catch (err: any) {
+          ctx.status = 500;
+          ctx.body = { errors: [{ message: err.message, code: 'CREDITS_STATUS_ERROR' }] };
         }
         return;
       }
@@ -2032,6 +2972,47 @@ You MUST return two parts in your response:
       }
     );
 
+    // Enforce EnterprisePermissionPipeline across ALL skill executions
+    this.skillRegistry.addPreExecuteHook(async (skill, args, context) => {
+      const targetCollection =
+        typeof args?.collection === 'string'
+          ? args.collection
+          : skill.resourceName && skill.resourceName !== 'compiler'
+            ? skill.resourceName
+            : undefined;
+
+      const evalResult = this.permissionPipeline.evaluate({
+        actionName: skill.name,
+        toolType: skill.name === 'openarp_sql_query' ? 'sql' : 'skill',
+        payload: args,
+        queryOrCommand: typeof args?.sql === 'string' ? args.sql : undefined,
+        targetCollection,
+      });
+
+      await this.recordMcpAuditLog({
+        source: 'permission_pipeline',
+        method: 'skill.execute',
+        toolName: skill.name,
+        persona: (context.roles || []).join(',') || 'user',
+        decision: evalResult.decision,
+        auditSignature: evalResult.auditSignature,
+        requestPayload: { skill: skill.name, targetCollection, args },
+        responsePayload: { allowed: evalResult.allowed, rationale: evalResult.rationale },
+        status: evalResult.decision === 'deny' ? 'denied' : evalResult.decision === 'ask' ? 'ask' : 'success',
+      });
+
+      if (evalResult.decision === 'deny') {
+        throw new Error(`PermissionPipeline Denied [${evalResult.auditSignature}]: ${evalResult.rationale}`);
+      }
+
+      if (evalResult.decision === 'ask') {
+        return {
+          requiresConfirm: true,
+          reason: evalResult.rationale,
+        };
+      }
+    });
+
     // Register dynamic pre-execution safety and ACL checks hook
     this.skillRegistry.addPreExecuteHook(async (skill, args, context) => {
 
@@ -2119,6 +3100,423 @@ You MUST return two parts in your response:
     } catch (err: any) {
       console.warn('[AI] Failed to load providers from database:', err.message);
     }
+  }
+
+  private convertBlueprintToMdl(blueprint: any): MdlSchema {
+    const entities = Array.isArray(blueprint?.spec?.entities) ? blueprint.spec.entities : [];
+    const convertedModels: MdlModel[] = entities.map((e: any) => {
+      const columns = Array.isArray(e.fields)
+        ? e.fields.map((f: any) => ({
+            name: f.name,
+            type: (['integer', 'float', 'number'].includes(f.type) ? 'number' : f.type === 'boolean' ? 'boolean' : 'string') as any,
+            description: f.label || f.name,
+          }))
+        : String(e.fields || '')
+            .split(',')
+            .map((f: string) => f.trim())
+            .filter(Boolean)
+            .map((trimmed: string) => {
+              const colName = trimmed.split(/[:\s]+/)[0];
+              const isNum = /amount|limit|rate|price|id|count|quantity/i.test(trimmed);
+              return {
+                name: colName,
+                type: (isNum ? 'number' : 'string') as any,
+                description: trimmed,
+              };
+            });
+
+      return {
+        name: e.name,
+        tableReference: e.name,
+        description: e.label || e.description || e.name,
+        primaryKey: 'id',
+        columns,
+      };
+    });
+
+    const primaryModelName = convertedModels[0]?.name || 'orders';
+    const secondaryModelName = convertedModels[1]?.name;
+
+    return {
+      version: 'wren-mdl-v1',
+      models: convertedModels,
+      relationships: secondaryModelName
+        ? [
+            {
+              name: `${blueprint.code || 'Bp'}_Rel`,
+              models: [primaryModelName, secondaryModelName],
+              joinType: 'MANY_TO_ONE',
+              condition: `${primaryModelName}.${secondaryModelName.replace(/s$/, '')}_id = ${secondaryModelName}.id`,
+              description: `Relationship for ${blueprint.name || 'Blueprint'}`,
+            },
+          ]
+        : [],
+      metrics: convertedModels.length > 0
+        ? [
+            {
+              name: `${primaryModelName}_total_amount`,
+              baseModel: primaryModelName,
+              description: `Aggregate total metric for ${primaryModelName}`,
+              measure: { name: 'total_sum', operator: 'sum', field: 'amount' },
+              dimensions: ['status'],
+            },
+          ]
+        : [],
+    };
+  }
+
+  private blueprintToDiffShape(blueprint: any): { collections: any[]; pages: any[]; workflows: any[] } {
+    const entities = Array.isArray(blueprint?.spec?.entities) ? blueprint.spec.entities : [];
+    const actions = Array.isArray(blueprint?.spec?.actions) ? blueprint.spec.actions : [];
+    const rules = Array.isArray(blueprint?.spec?.rules) ? blueprint.spec.rules : [];
+
+    const collections = entities.map((e: any) => ({
+      name: e.name,
+      fields: Array.isArray(e.fields)
+        ? e.fields.map((f: any) => ({
+            name: f.name,
+            type: f.type || 'string',
+            title: f.label || f.name,
+            allowNull: !f.required,
+          }))
+        : String(e.fields || '')
+            .split(',')
+            .map((s: string) => s.trim())
+            .filter(Boolean)
+            .map((s: string) => {
+              const name = s.split(/[:\s]+/)[0];
+              return { name, type: 'string', title: s, allowNull: true };
+            }),
+    }));
+
+    const workflows = actions
+      .filter((a: any) => a.type === 'workflow' || a.riskLevel === 'high')
+      .map((a: any) => ({
+        title: a.label || a.name,
+        trigger: { type: a.type, condition: (a.governingRules || []).join(',') },
+      }));
+
+    const pages = rules.map((r: any) => ({
+      title: `Rule:${r.code}`,
+      collection: r.relatedEntities?.[0] || '',
+      type: r.severity,
+    }));
+
+    return { collections, pages, workflows };
+  }
+
+  private buildBlueprintDiffLines(diff: any, oldSpec: any, newSpec: any): string[] {
+    const lines: string[] = [];
+    for (const col of diff?.collections?.added || []) {
+      lines.push(`+ [Entity] ${col.name} (${(col.fields || []).length} fields)`);
+    }
+    for (const mod of diff?.collections?.modified || []) {
+      for (const f of mod.addedFields || []) {
+        lines.push(`+ [Field] ${mod.name}.${f.name}: ${f.type}`);
+      }
+      for (const f of mod.modifiedFields || []) {
+        lines.push(`~ [Field] ${mod.name}.${f.name}: ${f.oldField?.type} -> ${f.type}`);
+      }
+      for (const fname of mod.deletedFields || []) {
+        lines.push(`- [Field] ${mod.name}.${fname}`);
+      }
+    }
+    for (const del of diff?.collections?.deleted || []) {
+      lines.push(`- [Entity] ${del}`);
+    }
+
+    const oldRules = new Map<string, any>((oldSpec?.rules || []).map((r: any) => [r.code, r]));
+    const newRules = new Map<string, any>((newSpec?.rules || []).map((r: any) => [r.code, r]));
+    for (const [code, rule] of newRules) {
+      if (!oldRules.has(code)) {
+        lines.push(`+ [Rule] ${code} (${rule.severity}): ${rule.desc}`);
+      } else if (oldRules.get(code)?.severity !== rule.severity || oldRules.get(code)?.desc !== rule.desc) {
+        lines.push(`~ [Rule] ${code}: ${rule.desc}`);
+      }
+    }
+    for (const [code] of oldRules) {
+      if (!newRules.has(code)) {
+        lines.push(`- [Rule] ${code}`);
+      }
+    }
+
+    const oldActions = new Map<string, any>((oldSpec?.actions || []).map((a: any) => [a.name, a]));
+    const newActions = new Map<string, any>((newSpec?.actions || []).map((a: any) => [a.name, a]));
+    for (const [name, act] of newActions) {
+      if (!oldActions.has(name)) {
+        lines.push(`+ [Action] ${name} [${act.riskLevel}]`);
+      }
+    }
+    for (const [name] of oldActions) {
+      if (!newActions.has(name)) {
+        lines.push(`- [Action] ${name}`);
+      }
+    }
+
+    return lines;
+  }
+
+  private async dispatchMcpRpc(
+    method: string,
+    params: Record<string, any>,
+    ctx: Context,
+    persona: string
+  ): Promise<{
+    result?: any;
+    error?: { code: number; message: string; data?: any };
+    decision?: string;
+    auditSignature?: string;
+  }> {
+    const callerRoles: string[] = Array.isArray((ctx as any).state?.currentUser?.roles)
+      ? (ctx as any).state.currentUser.roles
+      : (ctx as any).state?.currentRole
+        ? [(ctx as any).state.currentRole]
+        : ['root', 'admin', 'developer', 'mcp'];
+
+    const McpServerCtor = (aiCore as any).OpenArpMcpServer;
+    const isCollectionResourceRead =
+      method === 'resources/read' && String(params?.uri || '').startsWith('openarp://collections/');
+
+    if (typeof McpServerCtor === 'function' && !isCollectionResourceRead && method !== 'resources/list') {
+      const activeSchema: MdlSchema = this.currentMdlSchema || {
+        version: 'wren-mdl-v1',
+        models: (this.db?.getCollections?.() || []).map((col: any) => ({
+          name: col.name,
+          tableReference: col.options?.tableName || col.name,
+          description: col.options?.title || `${col.name} collection`,
+          primaryKey: 'id',
+          columns: (col.getFields?.() || []).map((f: any) => ({
+            name: f.name,
+            type: (['integer', 'float', 'number'].includes(f.type) ? 'number' : f.type === 'boolean' ? 'boolean' : 'string') as any,
+            description: f.options?.title || f.name,
+          })),
+        })),
+        relationships: [],
+        metrics: [],
+      };
+      if (!this.mcpServerInstance) {
+        const semanticPipeline = new SemanticAskPipeline(activeSchema, this.llm, {
+          query: async (sql: string) => {
+            if (!this.db?.sequelize?.query) throw new Error('Database connection is not initialized');
+            const [results] = await this.db.sequelize.query(sql);
+            return Array.isArray(results) ? results : [];
+          },
+          execute: async (sql: string) => {
+            if (!this.db?.sequelize?.query) throw new Error('Database connection is not initialized');
+            await this.db.sequelize.query(sql);
+            return 1;
+          },
+        });
+        this.mcpServerInstance = new McpServerCtor({
+          schema: activeSchema,
+          semanticPipeline,
+          skillRegistry: this.skillRegistry,
+          permissionPipeline: this.permissionPipeline,
+          approvalManager: new ApprovalManager(),
+        });
+      } else if (typeof this.mcpServerInstance.updateSchema === 'function') {
+        this.mcpServerInstance.updateSchema(activeSchema);
+      }
+
+      if (typeof this.mcpServerInstance.handleRequest === 'function') {
+        const res = await this.mcpServerInstance.handleRequest(
+          { jsonrpc: '2.0', id: 1, method, params },
+          {
+            userId: (ctx as any).state?.currentUser?.id || `mcp:${persona}`,
+            skillContext: {
+              appId: null,
+              userId: (ctx as any).state?.currentUser?.id || `mcp:${persona}`,
+              roles: callerRoles,
+            },
+            abac: persona !== 'cfo' ? { maskedFields: ['costFloor', 'password', 'secret', 'salary'] } : undefined,
+          }
+        );
+        return {
+          result: res?.result,
+          error: res?.error,
+          decision: res?.error ? 'deny' : 'allow',
+        };
+      }
+    }
+
+    if (method === 'initialize') {
+      return {
+        decision: 'allow',
+        result: {
+          protocolVersion: '2024-11-05',
+          capabilities: {
+            tools: { listChanged: false },
+            resources: { subscribe: false, listChanged: false },
+          },
+          serverInfo: {
+            name: 'openarp-mcp-server',
+            version: '0.1.0',
+          },
+        },
+      };
+    }
+
+    if (method === 'tools/list') {
+      const tools = this.skillRegistry.getAvailableTools({
+        appId: null,
+        userId: (ctx as any).state?.currentUser?.id || `mcp:${persona}`,
+        roles: callerRoles,
+      });
+      return {
+        decision: 'allow',
+        result: {
+          tools: tools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            inputSchema: t.parameters,
+          })),
+        },
+      };
+    }
+
+    if (method === 'tools/call') {
+      const toolName = params?.name;
+      const toolArgs = params?.arguments || {};
+      if (!toolName || typeof toolName !== 'string') {
+        return {
+          decision: 'deny',
+          error: { code: -32602, message: 'Invalid params: tools/call requires params.name' },
+        };
+      }
+
+      const evalResult = this.permissionPipeline.evaluate({
+        actionName: toolName,
+        toolType: typeof toolArgs?.sql === 'string' ? 'sql' : 'skill',
+        payload: toolArgs,
+        targetCollection: typeof toolArgs?.collection === 'string' ? toolArgs.collection : undefined,
+        queryOrCommand: typeof toolArgs?.sql === 'string' ? toolArgs.sql : undefined,
+      });
+
+      if (evalResult.decision === 'deny') {
+        return {
+          decision: 'deny',
+          auditSignature: evalResult.auditSignature,
+          error: {
+            code: -32003,
+            message: `Forbidden by EnterprisePermissionPipeline: ${evalResult.rationale}`,
+            data: { auditSignature: evalResult.auditSignature },
+          },
+        };
+      }
+
+      if (evalResult.decision === 'ask') {
+        return {
+          decision: 'ask',
+          auditSignature: evalResult.auditSignature,
+          error: {
+            code: -32004,
+            message: `Human-in-the-loop approval required: ${evalResult.rationale}`,
+            data: { auditSignature: evalResult.auditSignature },
+          },
+        };
+      }
+
+      if (!this.skillRegistry.has(toolName)) {
+        return {
+          decision: 'deny',
+          auditSignature: evalResult.auditSignature,
+          error: { code: -32601, message: `Tool "${toolName}" not found` },
+        };
+      }
+
+      const execRes = await this.skillRegistry.execute(toolName, toolArgs, {
+        appId: null,
+        userId: (ctx as any).state?.currentUser?.id || `mcp:${persona}`,
+        roles: callerRoles,
+      });
+
+      return {
+        decision: 'allow',
+        auditSignature: evalResult.auditSignature,
+        result: {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(execRes),
+            },
+          ],
+          isError: false,
+        },
+      };
+    }
+
+    if (method === 'resources/list') {
+      const collections = this.db?.getCollections?.() || [];
+      return {
+        decision: 'allow',
+        result: {
+          resources: collections.map((col: any) => ({
+            uri: `openarp://collections/${col.name}`,
+            name: col.name,
+            description: col.options?.title || `${col.name} collection`,
+            mimeType: 'application/json',
+          })),
+        },
+      };
+    }
+
+    if (method === 'resources/read') {
+      const uri = String(params?.uri || '');
+      const match = uri.match(/^openarp:\/\/collections\/([^/?#]+)$/);
+      if (!match) {
+        return {
+          decision: 'deny',
+          error: { code: -32602, message: `Invalid resource URI: ${uri}` },
+        };
+      }
+      const collectionName = decodeURIComponent(match[1]);
+      const evalResult = this.permissionPipeline.evaluate({
+        actionName: 'resource.read',
+        toolType: 'skill',
+        targetCollection: collectionName,
+      });
+
+      if (evalResult.decision === 'deny') {
+        return {
+          decision: 'deny',
+          auditSignature: evalResult.auditSignature,
+          error: { code: -32003, message: `Resource read blocked: ${evalResult.rationale}` },
+        };
+      }
+
+      const repo = this.db?.getRepository?.(collectionName);
+      if (!repo) {
+        return {
+          decision: 'deny',
+          auditSignature: evalResult.auditSignature,
+          error: { code: -32002, message: `Collection "${collectionName}" not found` },
+        };
+      }
+
+      const rows: any[] = await repo.find({ limit: 50 });
+      const maskedRows = await Promise.all(
+        rows.map((r) => this.maskFieldsForPersona(r, persona, ['costFloor', 'password', 'secret', 'salary']))
+      );
+
+      return {
+        decision: 'allow',
+        auditSignature: evalResult.auditSignature,
+        result: {
+          contents: [
+            {
+              uri,
+              mimeType: 'application/json',
+              text: JSON.stringify(maskedRows),
+            },
+          ],
+        },
+      };
+    }
+
+    return {
+      decision: 'deny',
+      error: { code: -32601, message: `Method not found: ${method}` },
+    };
   }
 
   // ── Runtime Chat Handler ─────────────────────────────────────────────────

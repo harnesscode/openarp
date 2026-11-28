@@ -1,4 +1,5 @@
 import { createApp } from './app';
+import { seedStarterDataIfEmpty } from './seed';
 
 const startTime = Date.now();
 
@@ -20,6 +21,9 @@ async function main() {
       console.warn('[OpenARP] Install warning:', err.message);
     }
   }
+
+  // Idempotently seed real starter business data & ARP decisions into Embedded PGlite
+  await seedStarterDataIfEmpty(app);
 
   // Start HTTP server
   await app.start();

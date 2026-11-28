@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import ReactFlow, {
   Background,
   Controls,
@@ -11,107 +11,347 @@ import ReactFlow, {
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 import {
-  Row, Col, Typography, Tag, Button, Space, message, Input,
-  Tooltip, Table, Tabs, Card, Badge, Empty, Modal, Segmented,
+  Row,
+  Col,
+  Typography,
+  Tag,
+  Button,
+  Space,
+  Slider,
+  Select,
+  Alert,
+  Spin,
+  Empty,
+  Divider,
+  Tooltip,
+  Badge,
+  message,
 } from 'antd';
 import {
+  ApiOutlined,
   DatabaseOutlined,
-  ApartmentOutlined,
-  KeyOutlined,
-  LinkOutlined,
-  SafetyCertificateOutlined,
-  ThunderboltOutlined,
-  CodeOutlined,
-  BranchesOutlined,
-  CheckCircleOutlined,
-  SearchOutlined,
-  EyeOutlined,
-  TableOutlined,
-  FileTextOutlined,
-  ReloadOutlined,
-  ArrowRightOutlined,
-  DownloadOutlined,
-  RightOutlined,
-  UserOutlined,
-  ShopOutlined,
   FundProjectionScreenOutlined,
-  DeploymentUnitOutlined,
+  ReloadOutlined,
+  SettingOutlined,
+  SlidersOutlined,
+  ThunderboltOutlined,
+  ArrowRightOutlined,
+  NodeIndexOutlined,
+  ExclamationCircleOutlined,
+  CheckCircleOutlined,
+  WarningOutlined,
+  DisconnectOutlined,
+  CloseOutlined,
+  SendOutlined,
+  PartitionOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '@openarp/client';
+import {
+  fetchDualGraph,
+  PERSONA_CHANGE_EVENT,
+  getActivePersona,
+} from '../services/fusionApi';
 
 const { Title, Text, Paragraph } = Typography;
 
-// ─── Data Types ──────────────────────────────────────────────────────────────
+// ─── API Contract Types (compatible with services/fusionApi.ts) ──────────────
 
-export interface EntityField {
-  name: string;
-  type: string;
-  isPk?: boolean;
-  isFk?: boolean;
-  fkTarget?: string;
-  nullable?: boolean;
-  desc?: string;
-}
-
-export interface DomainEntityTable {
-  tableName: string;
-  displayName: string;
-  description: string;
-  recordCount: number;
-  fields: EntityField[];
-  businessRules: string[];
-  actionContracts: string[];
-  sampleData: Record<string, any>[];
-}
-
-export interface BusinessDomain {
+export interface DualGraphExternalNode {
   id: string;
-  name: string;
-  code: string;
-  icon: string;
-  category: 'CRM' | 'SALES' | 'MATERIAL' | 'INVENTORY' | 'SUPPLIER' | 'PROCUREMENT' | 'FINANCE' | 'RISK' | 'AUDIT';
-  accentColor: string;
-  description: string;
-  boundedContext: string;
-  ownerTeam: string;
-  tables: DomainEntityTable[];
-  metrics: {
-    tableCount: number;
-    ruleCount: number;
-    activeActions: number;
-  };
-  relationships: Array<{
-    targetDomainId: string;
-    targetDomainName: string;
-    relationType: string;
-    description: string;
-  }>;
+  name?: string;
+  label?: string;
+  title?: string;
+  type?: string;
+  sourceType?: string;
+  category?: string;
+  provider?: string;
+  status: 'online' | 'configured' | 'active' | 'unconfigured' | 'offline' | 'error' | string;
+  signalValue?: string | number;
+  delta?: string | number;
+  unit?: string;
+  severity?: 'low' | 'medium' | 'high' | 'critical' | string;
+  updatedAt?: string;
+  description?: string;
+  metadata?: Record<string, any>;
 }
 
-// ─── Custom React Flow Business Domain Node (No fields on graph) ─────────────
+export interface DualGraphInternalNode {
+  id: string;
+  name?: string;
+  label?: string;
+  title?: string;
+  tableName?: string;
+  collectionName?: string;
+  domain?: string;
+  recordCount?: number;
+  fieldsCount?: number;
+  rulesCount?: number;
+  status?: string;
+  description?: string;
+  fields?: Array<{
+    name: string;
+    type: string;
+    primaryKey?: boolean;
+    isFk?: boolean;
+    target?: string;
+  }>;
+  metadata?: Record<string, any>;
+}
 
-function BusinessDomainNode({ data }: NodeProps<BusinessDomain & { isSelected?: boolean }>) {
-  const isSelected = data.isSelected;
-  const accentColor = data.accentColor || '#6366f1';
+export interface DualGraphDecisionOption {
+  id?: string;
+  key?: string;
+  label?: string;
+  title?: string;
+  description?: string;
+  impact?: number;
+  pnlDelta?: number;
+  marginPreserved?: number;
+  cost?: number;
+  riskScore?: number;
+  recommended?: boolean;
+}
+
+export interface DualGraphPnlNode {
+  id: string;
+  decisionId?: string;
+  title?: string;
+  label?: string;
+  name?: string;
+  status?: 'pending' | 'approved' | 'rejected' | 'executed' | string;
+  severity?: 'low' | 'medium' | 'high' | 'critical' | string;
+  pnlImpact?: number;
+  estimatedLoss?: number;
+  estimatedImpact?: number;
+  amount?: number;
+  currency?: string;
+  confidence?: number;
+  ruleCode?: string;
+  summary?: string;
+  createdAt?: string;
+  options?: DualGraphDecisionOption[];
+  metadata?: Record<string, any>;
+}
+
+export interface DualGraphEdge {
+  id: string;
+  source: string;
+  target: string;
+  label?: string;
+  relationType?: string;
+  weight?: number;
+  severity?: string;
+  animated?: boolean;
+}
+
+export interface DualGraphSummary {
+  totalExternalSources?: number;
+  configuredSources?: number;
+  unconfiguredSources?: number;
+  totalInternalModels?: number;
+  totalDecisions?: number;
+  pendingDecisions?: number;
+  totalPnlExposure?: number;
+  estimatedRiskExposure?: number;
+  currency?: string;
+  lastUpdated?: string;
+  [key: string]: any;
+}
+
+export interface DualGraphResponse {
+  externalNodes: DualGraphExternalNode[];
+  internalNodes: DualGraphInternalNode[];
+  pnlNodes: DualGraphPnlNode[];
+  edges: DualGraphEdge[];
+  summary: DualGraphSummary;
+}
+
+type LayerKind = 'external' | 'internal' | 'pnl';
+
+interface CausalNodeData {
+  id: string;
+  layer: LayerKind;
+  title: string;
+  subtitle?: string;
+  status: string;
+  severity?: string;
+  badgeText?: string;
+  metrics: Array<{ label: string; value: string }>;
+  description?: string;
+  isSelected: boolean;
+  isConnected: boolean;
+  isDimmed: boolean;
+  isDark: boolean;
+  raw: DualGraphExternalNode | DualGraphInternalNode | DualGraphPnlNode;
+}
+
+// ─── Data Fetching via Unified fusionApi.ts ──────────────────────────────────
+
+async function fetchDualGraphTopology(): Promise<DualGraphResponse> {
+  const res = await fetchDualGraph();
+  const payload: any = res?.data ?? res ?? {};
+
+  let externalNodes: DualGraphExternalNode[] = Array.isArray(payload.externalNodes)
+    ? payload.externalNodes
+    : [];
+  let internalNodes: DualGraphInternalNode[] = Array.isArray(payload.internalNodes)
+    ? payload.internalNodes
+    : [];
+  let pnlNodes: DualGraphPnlNode[] = Array.isArray(payload.pnlNodes)
+    ? payload.pnlNodes
+    : [];
+
+  // Support unified nodes[] topology shape if returned as a flat nodes list
+  if (
+    externalNodes.length === 0 &&
+    internalNodes.length === 0 &&
+    pnlNodes.length === 0 &&
+    Array.isArray(payload.nodes)
+  ) {
+    for (const n of payload.nodes) {
+      const layer = String(n?.layer || n?.column || n?.kind || n?.group || '').toLowerCase();
+      if (layer === 'external' || layer === 'signal' || layer === 'world') {
+        externalNodes.push(n);
+      } else if (layer === 'pnl' || layer === 'decision' || layer === 'action') {
+        pnlNodes.push(n);
+      } else {
+        internalNodes.push(n);
+      }
+    }
+  }
+
+  return {
+    externalNodes,
+    internalNodes,
+    pnlNodes,
+    edges: Array.isArray(payload.edges) ? payload.edges : [],
+    summary:
+      payload.summary && typeof payload.summary === 'object'
+        ? payload.summary
+        : payload.meta && typeof payload.meta === 'object'
+        ? payload.meta
+        : {},
+  };
+}
+
+// ─── Graph Lineage Traversal ─────────────────────────────────────────────────
+
+function computeConnectedLineage(startNodeId: string, edges: DualGraphEdge[]) {
+  const connectedNodeIds = new Set<string>([startNodeId]);
+  const connectedEdgeIds = new Set<string>();
+
+  // Forward (downstream) BFS
+  const forwardQueue = [startNodeId];
+  const visitedForward = new Set<string>([startNodeId]);
+  while (forwardQueue.length > 0) {
+    const curr = forwardQueue.shift()!;
+    for (const edge of edges) {
+      if (edge.source === curr) {
+        connectedEdgeIds.add(edge.id);
+        connectedNodeIds.add(edge.target);
+        if (!visitedForward.has(edge.target)) {
+          visitedForward.add(edge.target);
+          forwardQueue.push(edge.target);
+        }
+      }
+    }
+  }
+
+  // Backward (upstream) BFS
+  const backwardQueue = [startNodeId];
+  const visitedBackward = new Set<string>([startNodeId]);
+  while (backwardQueue.length > 0) {
+    const curr = backwardQueue.shift()!;
+    for (const edge of edges) {
+      if (edge.target === curr) {
+        connectedEdgeIds.add(edge.id);
+        connectedNodeIds.add(edge.source);
+        if (!visitedBackward.has(edge.source)) {
+          visitedBackward.add(edge.source);
+          backwardQueue.push(edge.source);
+        }
+      }
+    }
+  }
+
+  return { connectedNodeIds, connectedEdgeIds };
+}
+
+// ─── Formatting Helpers ──────────────────────────────────────────────────────
+
+function formatCurrency(val: number | undefined, currency = '¥'): string {
+  if (typeof val !== 'number' || Number.isNaN(val)) return '—';
+  const sign = val < 0 ? '-' : '';
+  return `${sign}${currency}${Math.abs(val).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+}
+
+function getPnlAmount(node: DualGraphPnlNode): number | undefined {
+  if (typeof node.pnlImpact === 'number') return node.pnlImpact;
+  if (typeof node.estimatedLoss === 'number') return node.estimatedLoss;
+  if (typeof node.estimatedImpact === 'number') return node.estimatedImpact;
+  if (typeof node.amount === 'number') return node.amount;
+  return undefined;
+}
+
+function getLayerAccent(layer: LayerKind, status: string, severity?: string): string {
+  if (status === 'unconfigured' || status === 'offline') return '#71717a';
+  if (severity === 'critical' || severity === 'high') return '#ef4444';
+  if (layer === 'external') return '#0ea5e9';
+  if (layer === 'internal') return '#6366f1';
+  return '#f59e0b';
+}
+
+// ─── Custom Causal ReactFlow Node ────────────────────────────────────────────
+
+function CausalTopologyNode({ data }: NodeProps<CausalNodeData>) {
+  const accent = getLayerAccent(data.layer, data.status, data.severity);
+  const isUnconfigured = data.status === 'unconfigured';
+
+  const layerTag =
+    data.layer === 'external'
+      ? '外部世界信号'
+      : data.layer === 'internal'
+      ? '企业内部本体'
+      : 'P&L 待裁决';
+
+  const statusTagColor =
+    data.status === 'online' || data.status === 'active' || data.status === 'configured' || data.status === 'approved'
+      ? 'success'
+      : data.status === 'pending'
+      ? 'warning'
+      : data.status === 'error' || data.status === 'rejected'
+      ? 'error'
+      : 'default';
 
   return (
     <div
       style={{
-        width: 250,
-        background: isSelected
-          ? 'var(--openarp-surface-secondary)'
+        width: 268,
+        background: data.isSelected
+          ? data.isDark
+            ? '#222229'
+            : '#f8fafc'
           : 'var(--openarp-surface)',
-        border: isSelected ? `2px solid ${accentColor}` : '1px solid var(--openarp-border)',
-        borderRadius: 8,
+        border: data.isSelected
+          ? `2px solid ${accent}`
+          : data.isConnected
+          ? `1.5px solid ${accent}`
+          : isUnconfigured
+          ? '1px dashed var(--openarp-border)'
+          : '1px solid var(--openarp-border)',
+        borderRadius: 10,
         overflow: 'hidden',
-        boxShadow: isSelected ? `0 0 16px ${accentColor}33` : '0 1px 3px rgba(0, 0, 0, 0.05)',
+        opacity: data.isDimmed ? 0.32 : 1,
+        boxShadow: data.isSelected
+          ? `0 0 18px ${accent}38`
+          : data.isDark
+          ? '0 2px 8px rgba(0,0,0,0.35)'
+          : '0 1px 4px rgba(0,0,0,0.06)',
         cursor: 'pointer',
-        transition: 'all 0.15s ease',
-        position: 'relative',
+        transition: 'all 0.16s ease',
       }}
     >
-      {/* 4 Handles for clean directional edge connections */}
       <Handle
         type="target"
         position={Position.Left}
@@ -119,21 +359,9 @@ function BusinessDomainNode({ data }: NodeProps<BusinessDomain & { isSelected?: 
         style={{
           width: 8,
           height: 8,
-          background: accentColor,
+          background: accent,
           border: '2px solid var(--openarp-surface)',
           left: -4,
-        }}
-      />
-      <Handle
-        type="target"
-        position={Position.Top}
-        id="target-top"
-        style={{
-          width: 8,
-          height: 8,
-          background: accentColor,
-          border: '2px solid var(--openarp-surface)',
-          top: -4,
         }}
       />
       <Handle
@@ -143,1351 +371,1177 @@ function BusinessDomainNode({ data }: NodeProps<BusinessDomain & { isSelected?: 
         style={{
           width: 8,
           height: 8,
-          background: accentColor,
+          background: accent,
           border: '2px solid var(--openarp-surface)',
           right: -4,
         }}
       />
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        id="source-bottom"
-        style={{
-          width: 8,
-          height: 8,
-          background: accentColor,
-          border: '2px solid var(--openarp-surface)',
-          bottom: -4,
-        }}
-      />
 
-      {/* Domain Card Header */}
+      {/* Node Header */}
       <div
         style={{
           background: 'var(--openarp-surface-secondary)',
           borderBottom: '1px solid var(--openarp-border-subtle)',
-          padding: '10px 12px',
+          padding: '8px 12px',
           display: 'flex',
-          justifyContent: 'space-between',
           alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <span
             style={{
-              width: 30,
-              height: 30,
-              borderRadius: 6,
-              background: `${accentColor}18`,
-              border: `1px solid ${accentColor}35`,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 15,
+              width: 8,
+              height: 8,
+              borderRadius: '50%',
+              background: accent,
+              flexShrink: 0,
+            }}
+          />
+          <Text
+            ellipsis
+            style={{
+              fontSize: 10,
+              fontWeight: 600,
+              color: accent,
+              textTransform: 'uppercase',
+              letterSpacing: '0.03em',
             }}
           >
-            {data.icon}
-          </div>
-          <div>
-            <div style={{ color: 'var(--openarp-text-primary)', fontWeight: 700, fontSize: 13 }}>
-              {data.name}
-            </div>
-            <div style={{ color: 'var(--openarp-text-tertiary)', fontSize: 10, fontFamily: 'monospace' }}>
-              {data.code}
-            </div>
-          </div>
+            {layerTag}
+          </Text>
         </div>
-
         <Tag
-          style={{
-            margin: 0,
-            fontSize: 9,
-            borderRadius: 6,
-            padding: '1px 5px',
-            background: `${accentColor}15`,
-            color: accentColor,
-            border: `1px solid ${accentColor}35`,
-            fontWeight: 600,
-          }}
+          color={statusTagColor}
+          style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 6px', borderRadius: 4 }}
         >
-          {data.category}
+          {data.badgeText || data.status}
         </Tag>
       </div>
 
-      {/* Domain Card Body (Summary Info & Entity Chips ONLY, NO Fields) */}
+      {/* Node Body */}
       <div style={{ padding: '10px 12px' }}>
-        <Paragraph
-          ellipsis={{ rows: 2 }}
-          style={{ color: 'var(--openarp-text-secondary)', fontSize: 11, marginBottom: 8, minHeight: 32, lineHeight: '1.45' }}
-        >
-          {data.description}
-        </Paragraph>
-
-        {/* Entity Tables Chip Pills */}
-        <div style={{ marginBottom: 8 }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-            {data.tables.map((t) => (
-              <span
-                key={t.tableName}
-                style={{
-                  background: 'var(--openarp-surface-secondary)',
-                  border: '1px solid var(--openarp-border-subtle)',
-                  borderRadius: 4,
-                  padding: '2px 6px',
-                  fontSize: 10,
-                  color: 'var(--openarp-text-primary)',
-                  fontFamily: 'monospace',
-                }}
-              >
-                {t.tableName}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        {/* Bottom Meta & Click Hint */}
         <div
           style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            borderTop: '1px solid var(--openarp-border-subtle)',
-            paddingTop: 6,
-            fontSize: 10,
+            fontWeight: 700,
+            fontSize: 13,
+            color: 'var(--openarp-text-primary)',
+            marginBottom: 2,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
           }}
         >
-          <span style={{ color: 'var(--openarp-text-tertiary)' }}>
-            {data.tables.length} Tables · {data.metrics.ruleCount} Rules
-          </span>
-          <span style={{ color: accentColor, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 2 }}>
-            Inspect Details <RightOutlined style={{ fontSize: 8 }} />
-          </span>
+          {data.title}
         </div>
+        {data.subtitle && (
+          <div
+            style={{
+              fontSize: 11,
+              fontFamily: 'monospace',
+              color: 'var(--openarp-text-tertiary)',
+              marginBottom: 8,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {data.subtitle}
+          </div>
+        )}
+
+        {data.description && (
+          <div
+            style={{
+              fontSize: 11,
+              color: 'var(--openarp-text-secondary)',
+              marginBottom: 8,
+              lineHeight: 1.4,
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+            }}
+          >
+            {data.description}
+          </div>
+        )}
+
+        {data.metrics.length > 0 && (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: data.metrics.length > 1 ? '1fr 1fr' : '1fr',
+              gap: 6,
+              paddingTop: 6,
+              borderTop: '1px solid var(--openarp-border-subtle)',
+            }}
+          >
+            {data.metrics.slice(0, 2).map((m, idx) => (
+              <div key={idx}>
+                <div style={{ fontSize: 10, color: 'var(--openarp-text-tertiary)' }}>{m.label}</div>
+                <div
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: 'var(--openarp-text-primary)',
+                    fontFamily: 'monospace',
+                  }}
+                >
+                  {m.value}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-// ─── 9 Standalone Distinct Business Domains ──────────────────────────────────
-
-const BUSINESS_DOMAINS: Record<string, BusinessDomain> = {
-  // 1. Customer Domain
-  customer: {
-    id: 'customer',
-    name: 'Customer Domain',
-    code: 'domain_customer',
-    icon: '👥',
-    category: 'CRM',
-    accentColor: '#38bdf8',
-    description: 'Enterprise customer master data, commercial registration records, credit rating, special credit limits, and commercial account relationship management.',
-    boundedContext: 'Customer Master & Relationship Context',
-    ownerTeam: 'Customer Data & Commercial Operations',
-    metrics: { tableCount: 1, ruleCount: 3, activeActions: 3 },
-    relationships: [
-      { targetDomainId: 'sales', targetDomainName: 'Sales Domain', relationType: 'Customer Purchasing Intent', description: 'Customer initiates sales contract orders and fulfillment schedules as the trading entity' },
-      { targetDomainId: 'risk', targetDomainName: 'Risk Domain', relationType: 'Credit Evaluation & Interception', description: 'Periodically verify customer financial risk and historical overdue cycles, dynamically assessing credit rating' },
-    ],
-    tables: [
-      {
-        tableName: 'customers',
-        displayName: 'Customer Master',
-        description: 'Enterprise commercial customer profile recording business registration codes, unified credit limits, fulfillment rating history, and gross margin floors.',
-        recordCount: 42,
-        fields: [
-          { name: 'id', type: 'UUID', isPk: true, desc: 'Unique customer primary key' },
-          { name: 'code', type: 'VARCHAR(64)', desc: 'Customer code (CUST-00X)' },
-          { name: 'name', type: 'VARCHAR(255)', desc: 'Full registered corporate name' },
-          { name: 'contact_person', type: 'VARCHAR(64)', desc: 'Designated commercial contact person' },
-          { name: 'phone', type: 'VARCHAR(32)', desc: 'Contact telephone number' },
-          { name: 'credit_limit', type: 'DECIMAL(14,2)', desc: 'Active approved credit limit ($)' },
-          { name: 'margin_rate', type: 'DECIMAL(5,4)', desc: 'Contract minimum gross margin line' },
-          { name: 'rating', type: 'VARCHAR(10)', desc: 'Corporate credit rating (AAA/AA/A)' },
-          { name: 'status', type: 'VARCHAR(20)', desc: 'Account risk status (active/warning/frozen)' },
-        ],
-        businessRules: [
-          'RULE_CRM_01: Single special credit authorization exceeding $4,000,000 requires CFO approval',
-          'RULE_CRM_02: Customers with gross margin below 15% have credit limit capped at 4M',
-          'RULE_CRM_03: Customers downgraded to rating C automatically freeze new order placement',
-        ],
-        actionContracts: [
-          'grant_credit (Credit review & limit allocation workflow)',
-          'analyze_customer_margin (Customer margin penetration & fulfillment simulation)',
-          'freeze_customer_account (Customer account risk freeze)',
-        ],
-        sampleData: [
-          { id: 'c-101', code: 'CUST-001', name: 'Blue Ocean Industrial Co., Ltd.', contact_person: 'Jianjun Zhang', phone: '+1-555-011-8899', credit_limit: 5000000, margin_rate: 0.245, rating: 'AAA', status: 'active' },
-          { id: 'c-102', code: 'CUST-002', name: 'Grand Technology Corp.', contact_person: 'Yating Li', phone: '+1-555-112-3344', credit_limit: 4000000, margin_rate: 0.182, rating: 'AA', status: 'active' },
-          { id: 'c-103', code: 'CUST-003', name: 'Huatai Manufacturing Group', contact_person: 'Zhiguo Wang', phone: '+1-555-778-9900', credit_limit: 1500000, margin_rate: 0.141, rating: 'B', status: 'warning' },
-          { id: 'c-104', code: 'CUST-004', name: 'Sino-German Precision Machinery', contact_person: 'Ming Liu', phone: '+1-555-554-2211', credit_limit: 3000000, margin_rate: 0.218, rating: 'A', status: 'active' },
-        ],
-      },
-    ],
-  },
-
-  // 2. Sales Domain
-  sales: {
-    id: 'sales',
-    name: 'Sales Domain',
-    code: 'domain_sales',
-    icon: '💼',
-    category: 'SALES',
-    accentColor: '#0284c7',
-    description: 'Sales intent capture, bulk commodity contract execution, line-item BOM breakdown, delivery scheduling, and ex-ante margin calculation.',
-    boundedContext: 'Sales Order & Commercial Contracting Context',
-    ownerTeam: 'Commodity Trading & Commercial Execution',
-    metrics: { tableCount: 2, ruleCount: 3, activeActions: 3 },
-    relationships: [
-      { targetDomainId: 'material', targetDomainName: 'Material Domain', relationType: 'Spec & BOM Matching', description: 'Order line items validate raw material specification standards and unit price benchmarks' },
-      { targetDomainId: 'inventory', targetDomainName: 'Inventory Domain', relationType: 'Physical Stock Allocation', description: 'Upon order confirmation, automatically reserve spot tonnage and schedule delivery plans' },
-      { targetDomainId: 'finance', targetDomainName: 'Finance Domain', relationType: 'Receivables Booking', description: 'Dispatch billing requests and accounts receivable line items to finance domain upon order signing' },
-      { targetDomainId: 'audit', targetDomainName: 'Audit Domain', relationType: 'Order Blockchain Notarization', description: 'Transaction signing hash, contract deliverables, and approval trails committed to irreversible audit rail' },
-    ],
-    tables: [
-      {
-        tableName: 'sales_orders',
-        displayName: 'Sales Orders',
-        description: 'Customer purchasing contracts recording order amount, fulfillment lifecycle stage, and credit utilization.',
-        recordCount: 158,
-        fields: [
-          { name: 'id', type: 'UUID', isPk: true, desc: 'Sales order primary key' },
-          { name: 'order_no', type: 'VARCHAR(64)', desc: 'Business serial number (SO-...)' },
-          { name: 'customer_id', type: 'UUID', isFk: true, fkTarget: 'customers.id', desc: 'Associated customer ID' },
-          { name: 'customer_name', type: 'VARCHAR(255)', desc: 'Customer company name' },
-          { name: 'material_name', type: 'VARCHAR(255)', desc: 'Material specification' },
-          { name: 'quantity', type: 'DECIMAL(12,2)', desc: 'Order quantity (tons)' },
-          { name: 'unit_price', type: 'DECIMAL(12,2)', desc: 'Agreed unit price ($/ton)' },
-          { name: 'total_amount', type: 'DECIMAL(14,2)', desc: 'Order total amount (tax incl.)' },
-          { name: 'margin_rate', type: 'DECIMAL(5,4)', desc: 'Pre-calculated gross margin' },
-          { name: 'delivery_date', type: 'VARCHAR(64)', desc: 'Agreed delivery date' },
-          { name: 'status', type: 'VARCHAR(20)', desc: 'Fulfillment stage (draft/approved/delivered)' },
-          { name: 'tx_hash', type: 'VARCHAR(66)', desc: 'Irreversible notarization hash' },
-        ],
-        businessRules: [
-          'RULE_SO_01: Single order amount must not exceed customer current available credit limit',
-          'RULE_SO_02: Physical quality inspection cert and weighbridge ticket required before dispatch',
-        ],
-        actionContracts: [
-          'create_sales_order (Natural language order creation and credit hold)',
-          'approve_sales_order (Final approval, signing, and audit commitment)',
-        ],
-        sampleData: [
-          { id: 'so-1', order_no: 'SO-202610-8812', customer_name: 'Grand Technology Corp.', material_name: 'Grade 1 Cathode Copper (Cu-ETP 99.99%)', quantity: 20, unit_price: 48000, total_amount: 960000, margin_rate: 0.182, delivery_date: '2026-10-23', status: 'approved', tx_hash: '0x8f2a...98e4' },
-          { id: 'so-2', order_no: 'SO-202610-8799', customer_name: 'Blue Ocean Industrial Co., Ltd.', material_name: 'Cold-Rolled Stainless Coil (304L / 2.0mm)', quantity: 35, unit_price: 16500, total_amount: 577500, margin_rate: 0.245, delivery_date: '2026-10-28', status: 'delivered', tx_hash: '0x3c11...22bb' },
-        ],
-      },
-      {
-        tableName: 'order_items',
-        displayName: 'Order Line Items',
-        description: 'Sales contract line items breakdown, linking order headers with production BOM materials.',
-        recordCount: 380,
-        fields: [
-          { name: 'id', type: 'UUID', isPk: true },
-          { name: 'order_id', type: 'UUID', isFk: true, fkTarget: 'sales_orders.id' },
-          { name: 'material_code', type: 'VARCHAR(64)', desc: 'Material code' },
-          { name: 'material_name', type: 'VARCHAR(255)' },
-          { name: 'quantity', type: 'DECIMAL(12,2)' },
-          { name: 'unit_price', type: 'DECIMAL(12,2)' },
-          { name: 'tax_rate', type: 'DECIMAL(4,2)', desc: 'Applicable tax rate (0.13)' },
-        ],
-        businessRules: ['RULE_ITEM_01: Line item unit price cannot fall below BOM cost threshold'],
-        actionContracts: ['recalculate_order_items (Recalculate margin based on market raw prices)'],
-        sampleData: [
-          { id: 'oi-1', order_id: 'so-1', material_code: 'COPPER_GRADE_A', material_name: 'Grade 1 Cathode Copper (Cu-ETP)', quantity: 20, unit_price: 48000, tax_rate: 0.13 },
-          { id: 'oi-2', order_id: 'so-2', material_code: 'STEEL_304L', material_name: 'Cold-Rolled Stainless Coil (304L)', quantity: 35, unit_price: 16500, tax_rate: 0.13 },
-        ],
-      },
-    ],
-  },
-
-  // 3. Material Domain
-  material: {
-    id: 'material',
-    name: 'Material Domain',
-    code: 'domain_material',
-    icon: '🧬',
-    category: 'MATERIAL',
-    accentColor: '#10b981',
-    description: 'Bulk raw material codes, standard specification definitions, production BOM bill of materials, and industry cost benchmarks.',
-    boundedContext: 'Material Specification & Product BOM Context',
-    ownerTeam: 'Engineering Technology & Material Standards',
-    metrics: { tableCount: 1, ruleCount: 2, activeActions: 2 },
-    relationships: [
-      { targetDomainId: 'inventory', targetDomainName: 'Inventory Domain', relationType: 'Spec & Bin Mapping', description: 'Define quality inspection criteria and packaging specifications for inbound materials' },
-      { targetDomainId: 'procurement', targetDomainName: 'Procurement Domain', relationType: 'Sourcing Material Specs', description: 'Provide precise chemical composition standards for supplier bidding' },
-    ],
-    tables: [
-      {
-        tableName: 'materials',
-        displayName: 'Materials Master',
-        description: 'Bulk raw material specifications, grades, categories, and baseline BOM minimum costs.',
-        recordCount: 86,
-        fields: [
-          { name: 'id', type: 'UUID', isPk: true },
-          { name: 'code', type: 'VARCHAR(64)', desc: 'Unique material code (COPPER_GRADE_A)' },
-          { name: 'name', type: 'VARCHAR(255)', desc: 'Material name & specification' },
-          { name: 'category', type: 'VARCHAR(64)', desc: 'Commodity category (Non-ferrous / Steel / Polymer)' },
-          { name: 'purity_grade', type: 'VARCHAR(32)', desc: 'Purity grade (99.99%)' },
-          { name: 'unit', type: 'VARCHAR(20)', desc: 'Unit of measure (ton/pc)' },
-          { name: 'baseline_cost', type: 'DECIMAL(12,2)', desc: 'BOM minimum baseline cost ($/ton)' },
-        ],
-        businessRules: [
-          'RULE_MAT_01: New material part numbers must comply with unified corporate coding and ISO standards',
-        ],
-        actionContracts: [
-          'lookup_material_spec (Retrieve technical parameters and chemical composition)',
-        ],
-        sampleData: [
-          { id: 'm-1', code: 'COPPER_GRADE_A', name: 'Grade 1 Cathode Copper (Cu-ETP 99.99%)', category: 'Non-ferrous Metals', purity_grade: '99.99%', unit: 'Ton', baseline_cost: 45000 },
-          { id: 'm-2', code: 'STEEL_304L', name: 'Cold-Rolled Stainless Coil (304L / 2.0mm)', category: 'Specialty Steel', purity_grade: '304L', unit: 'Ton', baseline_cost: 14500 },
-          { id: 'm-3', code: 'ALU_7075', name: 'Aviation Grade Aluminum Rod (7075-T6)', category: 'Specialty Alloys', purity_grade: '7075-T6', unit: 'Ton', baseline_cost: 32000 },
-        ],
-      },
-    ],
-  },
-
-  // 4. Inventory Domain
-  inventory: {
-    id: 'inventory',
-    name: 'Inventory Domain',
-    code: 'domain_inventory',
-    icon: '📦',
-    category: 'INVENTORY',
-    accentColor: '#059669',
-    description: 'Physical warehouse bin stock inventory management, safety stock threshold sentinel alerts, and RFID inbound/outbound flow verification.',
-    boundedContext: 'Physical Warehousing & Stock Balance Context',
-    ownerTeam: 'Warehousing Logistics & Supply Continuity',
-    metrics: { tableCount: 2, ruleCount: 2, activeActions: 2 },
-    relationships: [
-      { targetDomainId: 'procurement', targetDomainName: 'Procurement Domain', relationType: 'Trigger Replenishment Sourcing', description: 'Automatically triggers price comparison and replenishment tickets when stock falls below safety threshold' },
-      { targetDomainId: 'audit', targetDomainName: 'Audit Domain', relationType: 'Weighbridge Ledger Commitment', description: 'Real-time ledger recording of weighbridge gross weight and warehouse operator RFID scan proofs' },
-    ],
-    tables: [
-      {
-        tableName: 'warehouse_stocks',
-        displayName: 'Warehouse Stocks',
-        description: 'Records physical tonnages across bin locations, safety alert lines, and incoming in-transit quantities.',
-        recordCount: 86,
-        fields: [
-          { name: 'id', type: 'UUID', isPk: true },
-          { name: 'material_code', type: 'VARCHAR(64)', isFk: true, fkTarget: 'materials.code' },
-          { name: 'material_name', type: 'VARCHAR(255)' },
-          { name: 'warehouse_name', type: 'VARCHAR(128)', desc: 'Warehouse / Zone' },
-          { name: 'stock_qty', type: 'DECIMAL(12,2)', desc: 'Available physical spot tonnage' },
-          { name: 'safety_stock', type: 'DECIMAL(12,2)', desc: 'Safety inventory alert threshold' },
-          { name: 'unit', type: 'VARCHAR(20)' },
-          { name: 'last_counted_at', type: 'VARCHAR(32)', desc: 'Last cycle count date' },
-        ],
-        businessRules: [
-          'RULE_INV_01: Automatically trigger replenishment sentinel when physical stock drops below safety line',
-          'RULE_INV_02: Spot transfer must verify bin load capacity and moisture protection grade',
-        ],
-        actionContracts: [
-          'adjust_inventory (Physical inventory stock transfer)',
-          'simulate_material_shortage (Simulate 14-day supply disruption risk)',
-        ],
-        sampleData: [
-          { id: 'ws-1', material_code: 'COPPER_GRADE_A', material_name: 'Grade 1 Cathode Copper (Cu-ETP)', warehouse_name: 'Kunshan Automated Special Metals Bin #1', stock_qty: 142.5, safety_stock: 50.0, unit: 'Ton', last_counted_at: '2026-10-14' },
-          { id: 'ws-2', material_code: 'STEEL_304L', material_name: 'Cold-Rolled Stainless Coil (304L)', warehouse_name: 'Ningbo Beilun Bonded Warehouse #1', stock_qty: 210.0, safety_stock: 80.0, unit: 'Ton', last_counted_at: '2026-10-13' },
-          { id: 'ws-3', material_code: 'ALU_7075', material_name: 'Aviation Grade Aluminum Rod (7075-T6)', warehouse_name: 'Kunshan Bulk Yard #2', stock_qty: 38.0, safety_stock: 30.0, unit: 'Ton', last_counted_at: '2026-10-14' },
-        ],
-      },
-      {
-        tableName: 'stock_movements',
-        displayName: 'Stock Movements',
-        description: 'Audit log of inbound receiving, sales dispatch, shop floor requisitions, and inventory cycle counts.',
-        recordCount: 920,
-        fields: [
-          { name: 'id', type: 'UUID', isPk: true },
-          { name: 'movement_no', type: 'VARCHAR(64)', desc: 'Movement serial number' },
-          { name: 'material_name', type: 'VARCHAR(255)' },
-          { name: 'type', type: 'VARCHAR(20)', desc: 'Outbound / Inbound / Transfer' },
-          { name: 'quantity', type: 'DECIMAL(12,2)' },
-          { name: 'operator', type: 'VARCHAR(64)' },
-          { name: 'created_at', type: 'TIMESTAMP' },
-        ],
-        businessRules: ['RULE_MV_01: Any outbound movement unlinked to an order is blocked by anti-fraud filter'],
-        actionContracts: ['verify_stock_movement (Validate compliance of movement documentation)'],
-        sampleData: [
-          { id: 'sm-1', movement_no: 'MV-202610-091', material_name: 'Grade 1 Cathode Copper (Cu-ETP)', type: 'Outbound (Sales)', quantity: 20.0, operator: 'Operator - Feng Li', created_at: '2026-10-14 16:50' },
-          { id: 'sm-2', movement_no: 'MV-202610-088', material_name: 'Cold-Rolled Stainless Coil (304L)', type: 'Inbound (Procurement)', quantity: 60.0, operator: 'Inspector - Hai Chen', created_at: '2026-10-13 11:20' },
-        ],
-      },
-    ],
-  },
-
-  // 5. Supplier Domain
-  supplier: {
-    id: 'supplier',
-    name: 'Supplier Domain',
-    code: 'domain_supplier',
-    icon: '🏭',
-    category: 'SUPPLIER',
-    accentColor: '#f59e0b',
-    description: 'Qualified supplier and logistics carrier directory, real-time spot benchmark prices, average lead times, and historical fulfillment ratings.',
-    boundedContext: 'Supplier Profile & Qualification Context',
-    ownerTeam: 'Supplier Relations & Strategic Sourcing',
-    metrics: { tableCount: 1, ruleCount: 2, activeActions: 2 },
-    relationships: [
-      { targetDomainId: 'procurement', targetDomainName: 'Procurement Domain', relationType: 'Provide Quotes & Pricing', description: 'Provides multi-vendor real-time quotes to procurement domain for Pareto-optimal sourcing selection' },
-    ],
-    tables: [
-      {
-        tableName: 'suppliers',
-        displayName: 'Suppliers Master',
-        description: 'Certified vendor registry recording corporate credentials, spot quotation rates, average logistics lead times, and fulfillment history.',
-        recordCount: 36,
-        fields: [
-          { name: 'id', type: 'UUID', isPk: true },
-          { name: 'supplier_code', type: 'VARCHAR(64)' },
-          { name: 'name', type: 'VARCHAR(255)', desc: 'Supplier registered company name' },
-          { name: 'primary_material', type: 'VARCHAR(128)', desc: 'Primary supply category' },
-          { name: 'lead_time_days', type: 'INT', desc: 'Average delivery lead time (days)' },
-          { name: 'fulfillment_rate', type: 'DECIMAL(5,4)', desc: 'Historical fulfillment compliance rate' },
-          { name: 'rating', type: 'VARCHAR(10)', desc: 'Credit star rating (A+/A/B)' },
-          { name: 'payment_terms', type: 'VARCHAR(64)', desc: 'Agreed settlement cycle' },
-        ],
-        businessRules: [
-          'RULE_SUP_01: Suppliers with fulfillment rate below 85% are restricted from futures lock bidding',
-        ],
-        actionContracts: [
-          'evaluate_supplier_risk (Simulate delivery delay and default risks)',
-        ],
-        sampleData: [
-          { id: 'sup-1', supplier_code: 'SUP-001', name: 'Jiangxi Copper Corporation Ltd.', primary_material: 'High Purity Electrolytic Copper (Cu-ETP)', lead_time_days: 3, fulfillment_rate: 0.985, rating: 'A+', payment_terms: 'Cash on Delivery / LC' },
-          { id: 'sup-2', supplier_code: 'SUP-002', name: 'Baowu Special Alloys Co., Ltd.', primary_material: 'Cold-Rolled Stainless Coil / Special Steel', lead_time_days: 2, fulfillment_rate: 0.962, rating: 'A', payment_terms: 'Net 30 Days' },
-          { id: 'sup-3', supplier_code: 'SUP-003', name: 'Tongling Nonferrous Metals Group', primary_material: 'Electrolytic Copper Cathode Sheets', lead_time_days: 7, fulfillment_rate: 0.912, rating: 'B+', payment_terms: '30% Advance Deposit' },
-        ],
-      },
-    ],
-  },
-
-  // 6. Procurement Domain
-  procurement: {
-    id: 'procurement',
-    name: 'Procurement Domain',
-    code: 'domain_procurement',
-    icon: '🚚',
-    category: 'PROCUREMENT',
-    accentColor: '#d97706',
-    description: 'Bulk spot purchase contracts, futures hedging price locks, price comparison tickets, and port arrival tracking.',
-    boundedContext: 'Procurement Contracts & Sourcing Context',
-    ownerTeam: 'Bulk Procurement & Hedging Operations',
-    metrics: { tableCount: 1, ruleCount: 2, activeActions: 2 },
-    relationships: [
-      { targetDomainId: 'finance', targetDomainName: 'Finance Domain', relationType: 'Procurement Payables Booking', description: 'Generates purchase billing documents and reconciles corporate vendor invoices and advances' },
-      { targetDomainId: 'audit', targetDomainName: 'Audit Domain', relationType: 'Price-Lock Contract Notarization', description: 'Real-time ledger recording of bulk forward hedging contracts and supplier agreements' },
-    ],
-    tables: [
-      {
-        tableName: 'purchase_orders',
-        displayName: 'Purchase Orders & Price Locks',
-        description: 'Procurement order records capturing sourced vendors, material tonnages, locked unit pricing, and hedge ratios.',
-        recordCount: 74,
-        fields: [
-          { name: 'id', type: 'UUID', isPk: true },
-          { name: 'order_no', type: 'VARCHAR(64)', desc: 'Purchase order number (PO-...)' },
-          { name: 'supplier_name', type: 'VARCHAR(255)' },
-          { name: 'item_name', type: 'VARCHAR(255)' },
-          { name: 'quantity', type: 'DECIMAL(12,2)', desc: 'Procurement tonnage' },
-          { name: 'unit_price', type: 'DECIMAL(12,2)', desc: 'Locked unit price ($/ton)' },
-          { name: 'total_amount', type: 'DECIMAL(14,2)', desc: 'Total purchase amount' },
-          { name: 'status', type: 'VARCHAR(20)', desc: 'draft/approved/delivered' },
-          { name: 'created_at', type: 'TIMESTAMP' },
-        ],
-        businessRules: [
-          'RULE_PO_01: Purchase orders exceeding $1,000,000 require Pareto multi-vendor price validation',
-        ],
-        actionContracts: [
-          'execute_hedging_purchase (Execute spot/futures forward lock procurement)',
-        ],
-        sampleData: [
-          { id: 'po-1', order_no: 'PO-202610-001', supplier_name: 'Baowu Special Alloys', item_name: 'Specialty Alloy Wear-Resistant Liner', quantity: 15, unit_price: 28000, total_amount: 420000, status: 'approved', created_at: '2026-10-14 14:20' },
-          { id: 'po-2', order_no: 'PO-202610-002', supplier_name: 'Jiangxi Copper Corp', item_name: 'Electrolytic Copper (Cu-ETP)', quantity: 50, unit_price: 60000, total_amount: 3000000, status: 'approved', created_at: '2026-10-12 09:30' },
-        ],
-      },
-    ],
-  },
-
-  // 7. Finance Domain
-  finance: {
-    id: 'finance',
-    name: 'Finance Domain',
-    code: 'domain_finance',
-    icon: '💳',
-    category: 'FINANCE',
-    accentColor: '#ec4899',
-    description: 'Invoice issuance & write-off, sales receivables aging & collections, procurement payables settlement, and automated overdue notice dispatch.',
-    boundedContext: 'Financial Accounts, Receivables & Settlement Context',
-    ownerTeam: 'General Ledger & Settlement Department',
-    metrics: { tableCount: 1, ruleCount: 2, activeActions: 2 },
-    relationships: [
-      { targetDomainId: 'audit', targetDomainName: 'Audit Domain', relationType: 'Settlement Reconciliation Ledger', description: 'Invoice clearances, corporate payments, and legal overdue notices written into ACID audit rail' },
-    ],
-    tables: [
-      {
-        tableName: 'receivables',
-        displayName: 'Receivables',
-        description: 'Sales invoices and payment aging ledger, continuously monitoring overdue days and triggering legal notification workflows.',
-        recordCount: 65,
-        fields: [
-          { name: 'id', type: 'UUID', isPk: true },
-          { name: 'invoice_no', type: 'VARCHAR(64)', desc: 'Invoice number (INV-...)' },
-          { name: 'customer_name', type: 'VARCHAR(255)' },
-          { name: 'amount', type: 'DECIMAL(14,2)', desc: 'Receivable book amount' },
-          { name: 'due_date', type: 'VARCHAR(32)', desc: 'Agreed due date' },
-          { name: 'overdue_days', type: 'INT', desc: 'Overdue elapsed days' },
-          { name: 'status', type: 'VARCHAR(20)', desc: 'unpaid / paid / overdue' },
-        ],
-        businessRules: [
-          'RULE_FIN_01: Customers overdue by more than 15 days are restricted to cash-before-delivery only',
-          'RULE_FIN_02: Customers overdue by more than 30 days trigger formal legal collection notices',
-        ],
-        actionContracts: [
-          'reconcile_finance (Reconcile bank statements and write off ledger entries)',
-          'generate_overdue_notice (Draft commercial overdue notification letters)',
-        ],
-        sampleData: [
-          { id: 'inv-1', invoice_no: 'INV-2026-0891', customer_name: 'Grand Technology Corp.', amount: 2850000, due_date: '2026-10-25', overdue_days: 0, status: 'unpaid' },
-          { id: 'inv-2', invoice_no: 'INV-2026-0892', customer_name: 'Blue Ocean Industrial Co., Ltd.', amount: 1420000, due_date: '2026-11-10', overdue_days: 0, status: 'unpaid' },
-          { id: 'inv-3', invoice_no: 'INV-2026-0750', customer_name: 'Huatai Manufacturing Group', amount: 960000, due_date: '2026-09-15', overdue_days: 29, status: 'overdue' },
-        ],
-      },
-    ],
-  },
-
-  // 8. Risk Domain
-  risk: {
-    id: 'risk',
-    name: 'Risk Domain',
-    code: 'domain_risk',
-    icon: '🛡️',
-    category: 'RISK',
-    accentColor: '#6366f1',
-    description: 'Customer credit scoring model, gross margin safety threshold policy engine, and ex-ante execution safeguards.',
-    boundedContext: 'Risk Governance & Deterministic Rails Context',
-    ownerTeam: 'Risk Compliance & Legal Affairs Committee',
-    metrics: { tableCount: 1, ruleCount: 2, activeActions: 2 },
-    relationships: [
-      { targetDomainId: 'customer', targetDomainName: 'Customer Domain', relationType: 'Account Risk Freeze', description: 'Hard freeze on ordering eligibility upon deteriorating credit rating or active litigation risk' },
-      { targetDomainId: 'audit', targetDomainName: 'Audit Domain', relationType: 'Risk Interception Audit Trail', description: 'Special approvals and risk override decisions committed to irreversible audit rail' },
-    ],
-    tables: [
-      {
-        tableName: 'credit_assessments',
-        displayName: 'Credit Audits',
-        description: 'Risk engine comprehensive scorecard covering customer repayment history, litigation risks, and unsettled in-transit funds.',
-        recordCount: 42,
-        fields: [
-          { name: 'id', type: 'UUID', isPk: true },
-          { name: 'customer_name', type: 'VARCHAR(255)' },
-          { name: 'total_credit', type: 'DECIMAL(14,2)', desc: 'Approved total credit' },
-          { name: 'used_credit', type: 'DECIMAL(14,2)', desc: 'Utilized credit' },
-          { name: 'available_credit', type: 'DECIMAL(14,2)', desc: 'Available credit balance' },
-          { name: 'risk_level', type: 'VARCHAR(10)', desc: 'Risk rating (LOW/MID/HIGH)' },
-          { name: 'last_assessed', type: 'VARCHAR(32)' },
-        ],
-        businessRules: [
-          'RULE_RC_01: Any release exceeding special credit limits requires dual authorization by Chief Risk Officer',
-        ],
-        actionContracts: [
-          'check_credit (Penetrate real-time customer credit limit status)',
-        ],
-        sampleData: [
-          { id: 'ca-1', customer_name: 'Grand Technology Corp.', total_credit: 4000000, used_credit: 2850000, available_credit: 1150000, risk_level: 'LOW', last_assessed: '2026-10-14 10:00' },
-          { id: 'ca-2', customer_name: 'Blue Ocean Industrial Co., Ltd.', total_credit: 5000000, used_credit: 1420000, available_credit: 3580000, risk_level: 'LOW', last_assessed: '2026-10-13 14:15' },
-          { id: 'ca-3', customer_name: 'Huatai Manufacturing Group', total_credit: 1500000, used_credit: 960000, available_credit: 540000, risk_level: 'HIGH', last_assessed: '2026-10-14 09:30' },
-        ],
-      },
-    ],
-  },
-
-  // 9. Audit Domain
-  audit: {
-    id: 'audit',
-    name: 'Audit Domain',
-    code: 'domain_audit',
-    icon: '⛓️',
-    category: 'AUDIT',
-    accentColor: '#a855f7',
-    description: 'Irreversible proof-of-authority rail, ACID deterministic execution logs, and full-spectrum tamper-proof hash auditing for system mutations.',
-    boundedContext: 'Immutable Ledger & ACID Audit Rails Context',
-    ownerTeam: 'Security & Technical Architecture Core',
-    metrics: { tableCount: 1, ruleCount: 1, activeActions: 1 },
-    relationships: [],
-    tables: [
-      {
-        tableName: 'audit_logs',
-        displayName: 'Audit Rails',
-        description: 'Append-only irreversible security ledger tracking actors, business targets, and cryptographic hashes.',
-        recordCount: 1240,
-        fields: [
-          { name: 'id', type: 'UUID', isPk: true },
-          { name: 'tx_hash', type: 'VARCHAR(66)', desc: 'Cryptographic tamper-evident hash (0x...)' },
-          { name: 'action_key', type: 'VARCHAR(128)', desc: 'Triggered business action contract' },
-          { name: 'actor', type: 'VARCHAR(64)', desc: 'Executing actor / operator' },
-          { name: 'target_entity', type: 'VARCHAR(128)', desc: 'Target entity and serial number' },
-          { name: 'status', type: 'VARCHAR(20)', desc: 'COMMITTED / REJECTED' },
-          { name: 'created_at', type: 'TIMESTAMP', desc: 'Ledger entry timestamp' },
-        ],
-        businessRules: [
-          'RULE_AUD_01: Audit log is strictly append-only; no role holds UPDATE or DELETE permissions',
-        ],
-        actionContracts: [
-          'query_audit_trail (Multi-dimensional compliance trail inspection)',
-        ],
-        sampleData: [
-          { id: 'a-1', tx_hash: '0x8f2a6b4c102a...98e4', action_key: 'create_sales_order', actor: 'Sales Rep - Hong Zhang', target_entity: 'sales_orders (SO-202610-8812)', status: 'COMMITTED', created_at: '2026-10-14 16:30' },
-          { id: 'a-2', tx_hash: '0x3c117d9e018a...22bb', action_key: 'create_sales_order', actor: 'Sales Rep - Ming Chen', target_entity: 'sales_orders (SO-202610-8799)', status: 'COMMITTED', created_at: '2026-10-13 14:15' },
-          { id: 'a-3', tx_hash: '0x7b22a019ef88...33ee', action_key: 'execute_hedging_purchase', actor: 'Procurement Director - Feng Liu', target_entity: 'purchase_orders (PO-202610-002)', status: 'COMMITTED', created_at: '2026-10-12 09:30' },
-        ],
-      },
-    ],
-  },
-};
-
-// ─── DualGraphMeshPage (Business Domains & Relationships) ────────────────────
+// ─── Main Page Component ─────────────────────────────────────────────────────
 
 export function DualGraphMeshPage() {
   const navigate = useNavigate();
   const { isDark } = useTheme();
-  const edgeBgFill = isDark ? '#19191c' : '#ffffff';
 
-  // Active selected domain key (default to 'customer')
-  const [selectedDomainKey, setSelectedDomainKey] = useState<string>('customer');
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const [graphData, setGraphData] = useState<DualGraphResponse>({
+    externalNodes: [],
+    internalNodes: [],
+    pnlNodes: [],
+    edges: [],
+    summary: {},
+  });
 
-  // Active selected table inside the domain
-  const [selectedTableName, setSelectedTableName] = useState<string>('customers');
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [whatIfOpen, setWhatIfOpen] = useState<boolean>(true);
+  const [selectedDecisionId, setSelectedDecisionId] = useState<string | undefined>(undefined);
+  const [sensitivityPct, setSensitivityPct] = useState<number>(20);
+  const [selectedOptionKey, setSelectedOptionKey] = useState<string | undefined>(undefined);
 
-  // Active detail view mode: 'schema' (Fields & Rules) | 'data' (Live Table Records)
-  const [viewMode, setViewMode] = useState<'schema' | 'data'>('schema');
-
-  // Search keyword for table data
-  const [dataSearchText, setDataSearchText] = useState<string>('');
-
-  const nodeTypes = useMemo(() => ({ domainNode: BusinessDomainNode }), []);
-
-  // React Flow Nodes: 9 Distinct Business Domain Nodes in a 3x3 Grid
-  const initialNodes: Node[] = useMemo(
-    () => [
-      // Row 1: Commercial Flow (Customer -> Sales -> Finance)
-      {
-        id: 'customer',
-        type: 'domainNode',
-        position: { x: 30, y: 30 },
-        data: { ...BUSINESS_DOMAINS.customer, isSelected: selectedDomainKey === 'customer' },
-      },
-      {
-        id: 'sales',
-        type: 'domainNode',
-        position: { x: 380, y: 30 },
-        data: { ...BUSINESS_DOMAINS.sales, isSelected: selectedDomainKey === 'sales' },
-      },
-      {
-        id: 'finance',
-        type: 'domainNode',
-        position: { x: 730, y: 30 },
-        data: { ...BUSINESS_DOMAINS.finance, isSelected: selectedDomainKey === 'finance' },
-      },
-
-      // Row 2: Goods & Physical Flow (Material -> Inventory -> Procurement)
-      {
-        id: 'material',
-        type: 'domainNode',
-        position: { x: 30, y: 280 },
-        data: { ...BUSINESS_DOMAINS.material, isSelected: selectedDomainKey === 'material' },
-      },
-      {
-        id: 'inventory',
-        type: 'domainNode',
-        position: { x: 380, y: 280 },
-        data: { ...BUSINESS_DOMAINS.inventory, isSelected: selectedDomainKey === 'inventory' },
-      },
-      {
-        id: 'procurement',
-        type: 'domainNode',
-        position: { x: 730, y: 280 },
-        data: { ...BUSINESS_DOMAINS.procurement, isSelected: selectedDomainKey === 'procurement' },
-      },
-
-      // Row 3: Supply, Governance & Trust (Supplier -> Risk -> Audit)
-      {
-        id: 'supplier',
-        type: 'domainNode',
-        position: { x: 30, y: 530 },
-        data: { ...BUSINESS_DOMAINS.supplier, isSelected: selectedDomainKey === 'supplier' },
-      },
-      {
-        id: 'risk',
-        type: 'domainNode',
-        position: { x: 380, y: 530 },
-        data: { ...BUSINESS_DOMAINS.risk, isSelected: selectedDomainKey === 'risk' },
-      },
-      {
-        id: 'audit',
-        type: 'domainNode',
-        position: { x: 730, y: 530 },
-        data: { ...BUSINESS_DOMAINS.audit, isSelected: selectedDomainKey === 'audit' },
-      },
-    ],
-    [selectedDomainKey],
-  );
-
-  // React Flow Edges: Representing relationships between the 9 distinct Business Domains
-  const initialEdges: Edge[] = useMemo(
-    () => [
-      // 1. Customer -> Sales (Purchase Intent Dispatch)
-      {
-        id: 'e-customer-sales',
-        source: 'customer',
-        sourceHandle: 'source-right',
-        target: 'sales',
-        targetHandle: 'target-left',
-        animated: true,
-        label: 'Trading Counterparty',
-        labelStyle: { fill: '#0284c7', fontSize: 10, fontWeight: 700 },
-        labelBgStyle: { fill: edgeBgFill, fillOpacity: 0.95 },
-        style: { stroke: '#0284c7', strokeWidth: 2, filter: 'drop-shadow(0 0 6px rgba(2,132,199,0.3))' },
-        markerEnd: { type: MarkerType.ArrowClosed, color: '#0284c7' },
-      },
-      // 2. Customer -> Risk (Credit Penetration Audit)
-      {
-        id: 'e-customer-risk',
-        source: 'customer',
-        sourceHandle: 'source-bottom',
-        target: 'risk',
-        targetHandle: 'target-top',
-        animated: true,
-        label: 'Credit Rating & Limit',
-        labelStyle: { fill: '#6366f1', fontSize: 10, fontWeight: 700 },
-        labelBgStyle: { fill: edgeBgFill, fillOpacity: 0.95 },
-        style: { stroke: '#6366f1', strokeWidth: 1.8, strokeDasharray: '4 4' },
-        markerEnd: { type: MarkerType.ArrowClosed, color: '#6366f1' },
-      },
-      // 3. Sales -> Material (BOM Specification Match)
-      {
-        id: 'e-sales-material',
-        source: 'sales',
-        sourceHandle: 'source-bottom',
-        target: 'material',
-        targetHandle: 'target-top',
-        animated: true,
-        label: 'BOM Spec Match',
-        labelStyle: { fill: '#10b981', fontSize: 10, fontWeight: 700 },
-        labelBgStyle: { fill: edgeBgFill, fillOpacity: 0.95 },
-        style: { stroke: '#10b981', strokeWidth: 1.8 },
-        markerEnd: { type: MarkerType.ArrowClosed, color: '#10b981' },
-      },
-      // 4. Sales -> Inventory (Physical Stock Hold)
-      {
-        id: 'e-sales-inventory',
-        source: 'sales',
-        sourceHandle: 'source-bottom',
-        target: 'inventory',
-        targetHandle: 'target-top',
-        animated: true,
-        label: 'Spot Stock Allocation',
-        labelStyle: { fill: '#059669', fontSize: 10, fontWeight: 700 },
-        labelBgStyle: { fill: edgeBgFill, fillOpacity: 0.95 },
-        style: { stroke: '#059669', strokeWidth: 2 },
-        markerEnd: { type: MarkerType.ArrowClosed, color: '#059669' },
-      },
-      // 5. Sales -> Finance (Sales Receivables Booking)
-      {
-        id: 'e-sales-finance',
-        source: 'sales',
-        sourceHandle: 'source-right',
-        target: 'finance',
-        targetHandle: 'target-left',
-        animated: true,
-        label: 'Receivables Booking',
-        labelStyle: { fill: '#ec4899', fontSize: 10, fontWeight: 700 },
-        labelBgStyle: { fill: edgeBgFill, fillOpacity: 0.95 },
-        style: { stroke: '#ec4899', strokeWidth: 2 },
-        markerEnd: { type: MarkerType.ArrowClosed, color: '#ec4899' },
-      },
-      // 6. Material -> Inventory (Material Inbound Specs)
-      {
-        id: 'e-material-inventory',
-        source: 'material',
-        sourceHandle: 'source-right',
-        target: 'inventory',
-        targetHandle: 'target-left',
-        animated: true,
-        label: 'Inbound Specs',
-        labelStyle: { fill: '#10b981', fontSize: 10, fontWeight: 700 },
-        labelBgStyle: { fill: edgeBgFill, fillOpacity: 0.95 },
-        style: { stroke: '#10b981', strokeWidth: 1.8 },
-        markerEnd: { type: MarkerType.ArrowClosed, color: '#10b981' },
-      },
-      // 7. Inventory -> Procurement (Safety Stock Replenishment)
-      {
-        id: 'e-inventory-procurement',
-        source: 'inventory',
-        sourceHandle: 'source-right',
-        target: 'procurement',
-        targetHandle: 'target-left',
-        animated: true,
-        label: 'Safety Stock Replenishment',
-        labelStyle: { fill: '#d97706', fontSize: 10, fontWeight: 700 },
-        labelBgStyle: { fill: edgeBgFill, fillOpacity: 0.95 },
-        style: { stroke: '#d97706', strokeWidth: 2, filter: 'drop-shadow(0 0 6px rgba(217,119,6,0.3))' },
-        markerEnd: { type: MarkerType.ArrowClosed, color: '#d97706' },
-      },
-      // 8. Supplier -> Procurement (Supplier Price Benchmarking)
-      {
-        id: 'e-supplier-procurement',
-        source: 'supplier',
-        sourceHandle: 'source-top',
-        target: 'procurement',
-        targetHandle: 'target-bottom',
-        animated: true,
-        label: 'Spot Quotation Sourcing',
-        labelStyle: { fill: '#d97706', fontSize: 10, fontWeight: 700 },
-        labelBgStyle: { fill: edgeBgFill, fillOpacity: 0.95 },
-        style: { stroke: '#d97706', strokeWidth: 2 },
-        markerEnd: { type: MarkerType.ArrowClosed, color: '#d97706' },
-      },
-      // 9. Procurement -> Finance (Purchase Payables Settlement)
-      {
-        id: 'e-procurement-finance',
-        source: 'procurement',
-        sourceHandle: 'source-top',
-        target: 'finance',
-        targetHandle: 'target-bottom',
-        animated: true,
-        label: 'Payables Settlement',
-        labelStyle: { fill: '#ec4899', fontSize: 10, fontWeight: 700 },
-        labelBgStyle: { fill: edgeBgFill, fillOpacity: 0.95 },
-        style: { stroke: '#ec4899', strokeWidth: 1.8 },
-        markerEnd: { type: MarkerType.ArrowClosed, color: '#ec4899' },
-      },
-      // 10. Risk -> Audit (Risk Interception & Override Trail)
-      {
-        id: 'e-risk-audit',
-        source: 'risk',
-        sourceHandle: 'source-right',
-        target: 'audit',
-        targetHandle: 'target-left',
-        animated: true,
-        label: 'Compliance Notarization',
-        labelStyle: { fill: '#a855f7', fontSize: 10, fontWeight: 700 },
-        labelBgStyle: { fill: edgeBgFill, fillOpacity: 0.95 },
-        style: { stroke: '#a855f7', strokeWidth: 1.8, strokeDasharray: '4 4' },
-        markerEnd: { type: MarkerType.ArrowClosed, color: '#a855f7' },
-      },
-      // 11. Finance -> Audit (Settlement Irreversible Trail)
-      {
-        id: 'e-finance-audit',
-        source: 'finance',
-        sourceHandle: 'source-bottom',
-        target: 'audit',
-        targetHandle: 'target-top',
-        animated: true,
-        label: 'Deterministic Fund Flow',
-        labelStyle: { fill: '#a855f7', fontSize: 10, fontWeight: 700 },
-        labelBgStyle: { fill: edgeBgFill, fillOpacity: 0.95 },
-        style: { stroke: '#a855f7', strokeWidth: 1.8 },
-        markerEnd: { type: MarkerType.ArrowClosed, color: '#a855f7' },
-      },
-    ],
-    [edgeBgFill],
-  );
-
-  const [nodes, setNodes] = useState<Node[]>(initialNodes);
-  const [edges, setEdges] = useState<Edge[]>(initialEdges);
-
-  React.useEffect(() => {
-    setNodes(initialNodes);
-  }, [initialNodes]);
-
-  React.useEffect(() => {
-    setEdges(initialEdges);
-  }, [initialEdges]);
-
-  // Handle Domain Node Click
-  const onNodeClick = useCallback((_: any, node: Node) => {
-    if (BUSINESS_DOMAINS[node.id]) {
-      setSelectedDomainKey(node.id);
-      const firstTbl = BUSINESS_DOMAINS[node.id].tables[0]?.tableName || '';
-      setSelectedTableName(firstTbl);
+  const loadGraph = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchDualGraphTopology();
+      setGraphData(data);
+      if (data.pnlNodes.length > 0) {
+        setSelectedDecisionId((prev) =>
+          prev && data.pnlNodes.some((p) => p.id === prev) ? prev : data.pnlNodes[0].id,
+        );
+      } else {
+        setSelectedDecisionId(undefined);
+      }
+    } catch (err: any) {
+      setError(err?.message || '无法加载双图谱因果拓扑数据');
+    } finally {
+      setLoading(false);
     }
   }, []);
 
-  const activeDomain = BUSINESS_DOMAINS[selectedDomainKey] || BUSINESS_DOMAINS.customer;
-  const activeTable =
-    activeDomain.tables.find((t) => t.tableName === selectedTableName) || activeDomain.tables[0];
+  useEffect(() => {
+    loadGraph();
+  }, [loadGraph]);
 
-  // Schema Table Columns Definition
-  const schemaColumns = [
-    {
-      title: 'Field Name',
-      dataIndex: 'name',
-      key: 'name',
-      render: (text: string, record: EntityField) => (
-        <Space size={6}>
-          {record.isPk ? (
-            <Tooltip title="Primary Key">
-              <KeyOutlined style={{ color: '#fbbf24', fontSize: 13 }} />
-            </Tooltip>
-          ) : record.isFk ? (
-            <Tooltip title={`Foreign Key: ${record.fkTarget}`}>
-              <LinkOutlined style={{ color: '#0284c7', fontSize: 13 }} />
-            </Tooltip>
-          ) : (
-            <span style={{ color: 'var(--openarp-text-tertiary)' }}>•</span>
-          )}
-          <span style={{ color: record.isPk ? (isDark ? '#fef08a' : '#b45309') : record.isFk ? (isDark ? '#bae6fd' : '#0369a1') : 'var(--openarp-text-primary)', fontWeight: 600 }}>
-            {text}
-          </span>
-        </Space>
-      ),
-    },
-    {
-      title: 'Data Type',
-      dataIndex: 'type',
-      key: 'type',
-      render: (t: string) => (
-        <span style={{ color: 'var(--openarp-text-secondary)', fontFamily: 'monospace', fontSize: 12 }}>{t}</span>
-      ),
-    },
-    {
-      title: 'Nullable',
-      dataIndex: 'nullable',
-      key: 'nullable',
-      width: 90,
-      render: (nullable?: boolean, record?: EntityField) => (
-        record?.isPk ? (
-          <Tag color="gold" style={{ margin: 0, fontSize: 10 }}>NOT NULL</Tag>
-        ) : nullable ? (
-          <Tag style={{ margin: 0, fontSize: 10, background: 'var(--openarp-surface-secondary)', color: 'var(--openarp-text-secondary)', border: '1px solid var(--openarp-border-subtle)' }}>NULL</Tag>
-        ) : (
-          <Tag color="blue" style={{ margin: 0, fontSize: 10 }}>NOT NULL</Tag>
-        )
-      ),
-    },
-    {
-      title: 'Description',
-      dataIndex: 'desc',
-      key: 'desc',
-      render: (d?: string) => <span style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>{d || '-'}</span>,
-    },
-  ];
+  // Reload topology when ABAC Persona switches
+  useEffect(() => {
+    const onPersonaChange = () => {
+      loadGraph();
+    };
+    window.addEventListener(PERSONA_CHANGE_EVENT, onPersonaChange);
+    return () => window.removeEventListener(PERSONA_CHANGE_EVENT, onPersonaChange);
+  }, [loadGraph]);
 
-  // Dynamic Live Table Data Columns based on active table fields
-  const dynamicDataColumns = useMemo(() => {
-    if (!activeTable) return [];
-    return activeTable.fields.map((f) => ({
-      title: (
-        <Space size={4}>
-          {f.isPk && <KeyOutlined style={{ color: '#fbbf24', fontSize: 11 }} />}
-          {f.isFk && <LinkOutlined style={{ color: '#0284c7', fontSize: 11 }} />}
-          <span>{f.name}</span>
-        </Space>
-      ),
-      dataIndex: f.name,
-      key: f.name,
-      render: (val: any) => {
-        if (val === undefined || val === null) return <span style={{ color: 'var(--openarp-text-tertiary)' }}>-</span>;
-        if (typeof val === 'number') {
-          if (f.name.includes('amount') || f.name.includes('price') || f.name.includes('cost') || f.name.includes('limit') || f.name.includes('credit')) {
-            return <strong style={{ color: '#10b981' }}>¥{val.toLocaleString()}</strong>;
-          }
-          if (f.name.includes('rate') || f.name.includes('ratio')) {
-            return <Tag color="cyan">{(val * 100).toFixed(1)}%</Tag>;
-          }
-          return <span>{val}</span>;
-        }
-        if (typeof val === 'string') {
-          if (val === 'approved' || val === 'active' || val === 'delivered' || val === 'COMMITTED' || val === 'paid') {
-            return <Tag color="success" style={{ borderRadius: 4 }}>{val}</Tag>;
-          }
-          if (val === 'warning' || val === 'draft') {
-            return <Tag color="warning" style={{ borderRadius: 4 }}>{val}</Tag>;
-          }
-          if (val === 'frozen' || val === 'overdue' || val === 'REJECTED') {
-            return <Tag color="error" style={{ borderRadius: 4 }}>{val}</Tag>;
-          }
-          if (val.startsWith('0x')) {
-            return <Tag color="purple" style={{ fontFamily: 'monospace', fontSize: 11 }}>{val}</Tag>;
-          }
-        }
-        return <span style={{ fontSize: 12, color: 'var(--openarp-text-primary)' }}>{String(val)}</span>;
+  const activePersona = getActivePersona();
+
+  const { externalNodes, internalNodes, pnlNodes, edges, summary } = graphData;
+
+  // Derived connectivity / configuration flags
+  const allExternalUnconfigured = useMemo(() => {
+    return externalNodes.length === 0 || externalNodes.every((n) => n.status === 'unconfigured');
+  }, [externalNodes]);
+
+  const hasAnyNodes = externalNodes.length > 0 || internalNodes.length > 0 || pnlNodes.length > 0;
+  const hasDecisions = pnlNodes.length > 0;
+
+  // Connected lineage when a node is selected
+  const lineage = useMemo(() => {
+    if (!selectedNodeId) return null;
+    return computeConnectedLineage(selectedNodeId, edges);
+  }, [selectedNodeId, edges]);
+
+  // Auto-sync What-If selected decision when user clicks a P&L node or upstream node connected to one
+  useEffect(() => {
+    if (!selectedNodeId) return;
+    const directPnl = pnlNodes.find((p) => p.id === selectedNodeId);
+    if (directPnl) {
+      setSelectedDecisionId(directPnl.id);
+      return;
+    }
+    if (lineage) {
+      const downstreamPnl = pnlNodes.find((p) => lineage.connectedNodeIds.has(p.id));
+      if (downstreamPnl) {
+        setSelectedDecisionId(downstreamPnl.id);
+      }
+    }
+  }, [selectedNodeId, lineage, pnlNodes]);
+
+  const activeDecision = useMemo(() => {
+    if (!selectedDecisionId) return pnlNodes[0] || null;
+    return pnlNodes.find((p) => p.id === selectedDecisionId) || pnlNodes[0] || null;
+  }, [pnlNodes, selectedDecisionId]);
+
+  useEffect(() => {
+    if (activeDecision?.options && activeDecision.options.length > 0) {
+      const rec = activeDecision.options.find((o) => o.recommended) || activeDecision.options[0];
+      setSelectedOptionKey(rec.key || rec.id || rec.label || rec.title);
+    } else {
+      setSelectedOptionKey(undefined);
+    }
+  }, [activeDecision]);
+
+  // Build ReactFlow Nodes in 3 causal columns
+  const nodeTypes = useMemo(() => ({ causalNode: CausalTopologyNode }), []);
+
+  const flowNodes: Node<CausalNodeData>[] = useMemo(() => {
+    const colX = { external: 40, internal: 410, pnl: 780 };
+    const startY = 48;
+    const rowGap = 176;
+    const result: Node<CausalNodeData>[] = [];
+
+    externalNodes.forEach((ext, idx) => {
+      const title = ext.name || ext.label || ext.title || ext.id;
+      const isSelected = selectedNodeId === ext.id;
+      const isConnected = lineage ? lineage.connectedNodeIds.has(ext.id) : false;
+      const isDimmed = Boolean(lineage && !isConnected);
+      const metrics: Array<{ label: string; value: string }> = [];
+      if (ext.signalValue !== undefined && ext.signalValue !== null) {
+        metrics.push({ label: '实时信号', value: `${ext.signalValue}${ext.unit ? ` ${ext.unit}` : ''}` });
+      }
+      if (ext.delta !== undefined && ext.delta !== null) {
+        metrics.push({ label: '波动幅度', value: String(ext.delta) });
+      }
+      if (metrics.length === 0) {
+        metrics.push({
+          label: '连接状态',
+          value: ext.status === 'unconfigured' ? '待接入' : ext.status,
+        });
+      }
+
+      result.push({
+        id: ext.id,
+        type: 'causalNode',
+        position: { x: colX.external, y: startY + idx * rowGap },
+        data: {
+          id: ext.id,
+          layer: 'external',
+          title,
+          subtitle: ext.provider || ext.sourceType || ext.type || ext.category,
+          status: ext.status || 'unconfigured',
+          severity: ext.severity,
+          badgeText: ext.status === 'unconfigured' ? '未配置' : ext.status,
+          metrics,
+          description: ext.description,
+          isSelected,
+          isConnected,
+          isDimmed,
+          isDark,
+          raw: ext,
+        },
+      });
+    });
+
+    internalNodes.forEach((intNode, idx) => {
+      const title = intNode.label || intNode.name || intNode.title || intNode.id;
+      const isSelected = selectedNodeId === intNode.id;
+      const isConnected = lineage ? lineage.connectedNodeIds.has(intNode.id) : false;
+      const isDimmed = Boolean(lineage && !isConnected);
+      const metrics: Array<{ label: string; value: string }> = [];
+      if (typeof intNode.fieldsCount === 'number') {
+        metrics.push({ label: 'MDL 字段', value: `${intNode.fieldsCount}` });
+      } else if (Array.isArray(intNode.fields)) {
+        metrics.push({ label: 'MDL 字段', value: `${intNode.fields.length}` });
+      }
+      if (typeof intNode.recordCount === 'number') {
+        metrics.push({ label: '存量记录', value: intNode.recordCount.toLocaleString() });
+      } else if (typeof intNode.rulesCount === 'number') {
+        metrics.push({ label: '约束规则', value: `${intNode.rulesCount}` });
+      }
+
+      result.push({
+        id: intNode.id,
+        type: 'causalNode',
+        position: { x: colX.internal, y: startY + idx * rowGap },
+        data: {
+          id: intNode.id,
+          layer: 'internal',
+          title,
+          subtitle: intNode.tableName || intNode.collectionName || intNode.domain,
+          status: intNode.status || 'active',
+          badgeText: intNode.domain || 'MDL',
+          metrics,
+          description: intNode.description,
+          isSelected,
+          isConnected,
+          isDimmed,
+          isDark,
+          raw: intNode,
+        },
+      });
+    });
+
+    pnlNodes.forEach((pnl, idx) => {
+      const title = pnl.title || pnl.label || pnl.name || pnl.id;
+      const isSelected = selectedNodeId === pnl.id;
+      const isConnected = lineage ? lineage.connectedNodeIds.has(pnl.id) : false;
+      const isDimmed = Boolean(lineage && !isConnected);
+      const amount = getPnlAmount(pnl);
+      const currency = pnl.currency || summary.currency || '¥';
+      const metrics: Array<{ label: string; value: string }> = [];
+      if (typeof amount === 'number') {
+        metrics.push({ label: 'P&L 敞口', value: formatCurrency(amount, currency) });
+      }
+      if (Array.isArray(pnl.options)) {
+        metrics.push({ label: '候选方案', value: `${pnl.options.length} 项` });
+      } else if (typeof pnl.confidence === 'number') {
+        metrics.push({ label: '置信度', value: `${(pnl.confidence * 100).toFixed(0)}%` });
+      }
+
+      result.push({
+        id: pnl.id,
+        type: 'causalNode',
+        position: { x: colX.pnl, y: startY + idx * rowGap },
+        data: {
+          id: pnl.id,
+          layer: 'pnl',
+          title,
+          subtitle: pnl.ruleCode || pnl.decisionId || pnl.id,
+          status: pnl.status || 'pending',
+          severity: pnl.severity,
+          badgeText: pnl.status || 'pending',
+          metrics,
+          description: pnl.summary,
+          isSelected,
+          isConnected,
+          isDimmed,
+          isDark,
+          raw: pnl,
+        },
+      });
+    });
+
+    return result;
+  }, [externalNodes, internalNodes, pnlNodes, selectedNodeId, lineage, isDark, summary.currency]);
+
+  // Build ReactFlow Edges with highlight support
+  const edgeBgFill = isDark ? '#19191c' : '#ffffff';
+
+  const flowEdges: Edge[] = useMemo(() => {
+    return edges.map((e) => {
+      const isHighlighted = lineage ? lineage.connectedEdgeIds.has(e.id) : false;
+      const isDimmed = Boolean(lineage && !isHighlighted);
+      const strokeColor =
+        e.severity === 'critical' || e.severity === 'high'
+          ? '#ef4444'
+          : isHighlighted
+          ? '#3b82f6'
+          : isDark
+          ? '#52525b'
+          : '#94a3b8';
+
+      return {
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        sourceHandle: 'source-right',
+        targetHandle: 'target-left',
+        animated: Boolean(isHighlighted || e.animated),
+        label: e.label || e.relationType,
+        labelStyle: {
+          fill: isHighlighted ? '#3b82f6' : 'var(--openarp-text-secondary)',
+          fontSize: 10,
+          fontWeight: isHighlighted ? 700 : 500,
+          opacity: isDimmed ? 0.2 : 1,
+        },
+        labelBgStyle: {
+          fill: edgeBgFill,
+          fillOpacity: isDimmed ? 0.25 : 0.92,
+        },
+        style: {
+          stroke: strokeColor,
+          strokeWidth: isHighlighted ? 2.6 : 1.5,
+          opacity: isDimmed ? 0.18 : 1,
+          transition: 'all 0.15s ease',
+        },
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          color: strokeColor,
+        },
+      };
+    });
+  }, [edges, lineage, isDark, edgeBgFill]);
+
+  // Selected Node Details
+  const selectedFlowNode = useMemo(
+    () => flowNodes.find((n) => n.id === selectedNodeId) || null,
+    [flowNodes, selectedNodeId],
+  );
+
+  // What-If Marginal Impact Calculation (strictly derived from real summary + decision options)
+  const whatIfAnalysis = useMemo(() => {
+    const currency = activeDecision?.currency || summary.currency || '¥';
+    const baseDecisionExposure = activeDecision ? getPnlAmount(activeDecision) : undefined;
+    const baseSummaryExposure =
+      typeof summary.totalPnlExposure === 'number'
+        ? summary.totalPnlExposure
+        : typeof summary.estimatedRiskExposure === 'number'
+        ? summary.estimatedRiskExposure
+        : undefined;
+
+    const baseExposure = baseDecisionExposure ?? baseSummaryExposure;
+    const factor = 1 + sensitivityPct / 100;
+    const stressedExposure = typeof baseExposure === 'number' ? baseExposure * factor : undefined;
+    const marginalDelta =
+      typeof baseExposure === 'number' && typeof stressedExposure === 'number'
+        ? stressedExposure - baseExposure
+        : undefined;
+
+    const options = (activeDecision?.options || []).map((opt, idx) => {
+      const optKey = opt.key || opt.id || opt.label || opt.title || `opt-${idx}`;
+      const rawImpact =
+        typeof opt.pnlDelta === 'number'
+          ? opt.pnlDelta
+          : typeof opt.impact === 'number'
+          ? opt.impact
+          : typeof opt.marginPreserved === 'number'
+          ? opt.marginPreserved
+          : undefined;
+      const adjustedImpact = typeof rawImpact === 'number' ? rawImpact * factor : undefined;
+      const netExposureAfterOption =
+        typeof stressedExposure === 'number' && typeof adjustedImpact === 'number'
+          ? stressedExposure - Math.abs(adjustedImpact)
+          : undefined;
+
+      return {
+        key: optKey,
+        title: opt.title || opt.label || optKey,
+        description: opt.description,
+        recommended: Boolean(opt.recommended),
+        rawImpact,
+        adjustedImpact,
+        cost: opt.cost,
+        riskScore: opt.riskScore,
+        netExposureAfterOption,
+      };
+    });
+
+    const canSimulate = hasDecisions && (typeof baseExposure === 'number' || options.length > 0);
+
+    return {
+      currency,
+      baseExposure,
+      stressedExposure,
+      marginalDelta,
+      options,
+      canSimulate,
+    };
+  }, [activeDecision, summary, sensitivityPct, hasDecisions]);
+
+  const handleJumpToCockpit = (pushSimulation = false) => {
+    if (!activeDecision) {
+      navigate('/admin/dashboard');
+      return;
+    }
+    if (pushSimulation) {
+      message.success(`已携带敏感度推演 (${sensitivityPct >= 0 ? '+' : ''}${sensitivityPct}%) 跳转至决策简报流`);
+    }
+    navigate(`/admin/dashboard?decisionId=${encodeURIComponent(activeDecision.decisionId || activeDecision.id)}`, {
+      state: {
+        decisionId: activeDecision.decisionId || activeDecision.id,
+        sensitivityPct,
+        selectedOptionKey,
       },
-    }));
-  }, [activeTable]);
-
-  // Filtered sample data rows
-  const filteredSampleData = useMemo(() => {
-    if (!activeTable?.sampleData) return [];
-    if (!dataSearchText) return activeTable.sampleData;
-    const kw = dataSearchText.toLowerCase();
-    return activeTable.sampleData.filter((row) =>
-      Object.values(row).some((val) => String(val).toLowerCase().includes(kw))
-    );
-  }, [activeTable, dataSearchText]);
+    });
+  };
 
   return (
     <div
       style={{
-        minHeight: '100%',
+        minHeight: 'calc(100vh - 104px)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 14,
         color: 'var(--openarp-text-primary)',
-        fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
       }}
     >
-      {/* ─── Page Title Header ────────────────────────────────────────── */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+      {/* ─── Header Bar ──────────────────────────────────────────────────── */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 12,
+        }}
+      >
         <div>
-          <Space align="center" size={10}>
-            <Title level={3} style={{ margin: 0, color: 'var(--openarp-text-primary)', fontWeight: 700, letterSpacing: '-0.02em' }}>
-              Business Domains Mesh
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <Title level={4} style={{ margin: 0, color: 'var(--openarp-text-primary)' }}>
+              双图谱因果空间画布 (Dual-Graph Causal Mesh)
             </Title>
-            <Tag
-              style={{
-                borderRadius: 6,
-                fontSize: 11,
-                border: '1px solid var(--openarp-border-subtle)',
-                background: 'var(--openarp-surface-secondary)',
-                color: 'var(--openarp-primary)',
-                padding: '2px 8px',
-                fontWeight: 600,
-              }}
-            >
-              9 Core Domains · Bounded Context
+            <Tag color="blue" style={{ margin: 0, borderRadius: 4 }}>
+              外部信号 × 内部本体 × P&L 裁决
             </Tag>
-          </Space>
-          <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 13, marginTop: 4, display: 'block' }}>
-            Domain-driven bounded contexts covering Customer, Sales, Material, Inventory, Supplier, Procurement, Finance, Risk, and Audit. Click any domain node to inspect entity field definitions and live table ledgers.
+            <Tag color="purple" style={{ margin: 0, borderRadius: 4, textTransform: 'uppercase' }}>
+              Persona: {activePersona}
+            </Tag>
+            {summary.lastUpdated && (
+              <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>
+                更新于: {summary.lastUpdated}
+              </Text>
+            )}
+          </div>
+          <Text style={{ fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
+            实时映射外部世界动态信号、企业内部 MDL 实体图谱与待裁决财务敞口的因果传导链
           </Text>
         </div>
 
-        <Button
-          type="primary"
-          icon={<ThunderboltOutlined />}
-          onClick={() => navigate('/admin/dashboard')}
-          style={{
-            background: 'var(--openarp-primary)',
-            borderColor: 'var(--openarp-primary)',
-            borderRadius: 6,
-            fontWeight: 600,
-          }}
-        >
-          Executive Cockpit ➔
-        </Button>
+        <Space wrap>
+          <Button
+            icon={<SettingOutlined />}
+            onClick={() => navigate('/admin/data-sources')}
+            style={{ borderRadius: 6 }}
+          >
+            数据源连接器
+          </Button>
+          <Button
+            icon={<SlidersOutlined />}
+            type={whatIfOpen ? 'primary' : 'default'}
+            ghost={whatIfOpen}
+            onClick={() => setWhatIfOpen((v) => !v)}
+            style={{ borderRadius: 6 }}
+          >
+            What-If 压力测试
+          </Button>
+          <Button
+            icon={<ReloadOutlined />}
+            loading={loading}
+            onClick={loadGraph}
+            style={{ borderRadius: 6 }}
+          >
+            刷新图谱
+          </Button>
+        </Space>
       </div>
 
-      {/* ─── Main Content Row ─────────────────────────────────────────── */}
-      <Row gutter={[20, 20]}>
-        {/* Left: React Flow Canvas displaying Domain-to-Domain Relations ONLY */}
-        <Col xs={24} xl={14}>
+      {/* ─── Real System Connection Status Strip ─────────────────────────── */}
+      <Row gutter={[12, 12]}>
+        <Col xs={12} sm={6}>
           <div
             style={{
               background: 'var(--openarp-surface)',
               border: '1px solid var(--openarp-border)',
               borderRadius: 8,
-              boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
-              overflow: 'hidden',
-              display: 'flex',
-              flexDirection: 'column',
-              height: 740,
+              padding: '10px 14px',
             }}
           >
-            {/* Top Canvas Toolbar */}
-            <div
-              style={{
-                padding: '12px 20px',
-                background: 'var(--openarp-surface-secondary)',
-                borderBottom: '1px solid var(--openarp-border)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <BranchesOutlined style={{ color: 'var(--openarp-primary)', fontSize: 18 }} />
-                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--openarp-text-primary)' }}>
-                  Domain Topology Graph (Click any domain node to drill down into schema and live records)
-                </span>
-              </div>
-              <Space size={8}>
-                <span style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>
-                  9 Autonomous Domains · 11 Collaborative Links
-                </span>
-                <Tag color="cyan" style={{ fontSize: 10, margin: 0 }}>
-                  DDD Context
-                </Tag>
-              </Space>
-            </div>
-
-            {/* React Flow Viewport */}
-            <div style={{ flex: 1, width: '100%', height: '100%' }}>
-              <ReactFlow
-                nodes={nodes}
-                edges={edges}
-                nodeTypes={nodeTypes}
-                onNodeClick={onNodeClick}
-                fitView
-                fitViewOptions={{ padding: 0.12 }}
-                minZoom={0.3}
-                maxZoom={1.6}
-                proOptions={{ hideAttribution: true }}
-              >
-                <Background color="var(--openarp-border)" gap={22} size={1} />
-                <Controls
-                  style={{
-                    background: 'var(--openarp-surface)',
-                    border: '1px solid var(--openarp-border)',
-                    borderRadius: 6,
-                    overflow: 'hidden',
-                  }}
-                />
-              </ReactFlow>
+            <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>外部动态信号源</Text>
+            <div style={{ fontSize: 18, fontWeight: 700, marginTop: 2 }}>
+              {summary.configuredSources ?? externalNodes.filter((n) => n.status !== 'unconfigured').length}
+              <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--openarp-text-tertiary)', marginLeft: 4 }}>
+                / {summary.totalExternalSources ?? externalNodes.length} 已接入
+              </span>
             </div>
           </div>
         </Col>
-
-        {/* Right: Domain Inspector (Field Schema & Real Table Data) ─────────── */}
-        <Col xs={24} xl={10}>
+        <Col xs={12} sm={6}>
           <div
             style={{
               background: 'var(--openarp-surface)',
               border: '1px solid var(--openarp-border)',
               borderRadius: 8,
-              padding: '20px 22px',
-              boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-              height: 740,
-              display: 'flex',
-              flexDirection: 'column',
-              overflowY: 'auto',
+              padding: '10px 14px',
             }}
           >
-            {/* ─── Domain Header ────────────────────────────────────────── */}
-            <div style={{ borderBottom: '1px solid var(--openarp-border-subtle)', paddingBottom: 14, marginBottom: 14 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Space align="center" size={10}>
-                  <span style={{ fontSize: 24 }}>{activeDomain.icon}</span>
-                  <div>
-                    <span style={{ fontSize: 17, fontWeight: 700, color: 'var(--openarp-text-primary)' }}>
-                      {activeDomain.name}
-                    </span>
-                    <Text style={{ fontSize: 11, color: activeDomain.accentColor, marginLeft: 8, fontFamily: 'monospace' }}>
-                      {activeDomain.code}
-                    </Text>
-                  </div>
-                </Space>
+            <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>内部 ERP 本体节点</Text>
+            <div style={{ fontSize: 18, fontWeight: 700, marginTop: 2, color: '#6366f1' }}>
+              {summary.totalInternalModels ?? internalNodes.length}
+              <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--openarp-text-tertiary)', marginLeft: 4 }}>
+                MDL 实体
+              </span>
+            </div>
+          </div>
+        </Col>
+        <Col xs={12} sm={6}>
+          <div
+            style={{
+              background: 'var(--openarp-surface)',
+              border: '1px solid var(--openarp-border)',
+              borderRadius: 8,
+              padding: '10px 14px',
+            }}
+          >
+            <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>待裁决 P&L 动作</Text>
+            <div style={{ fontSize: 18, fontWeight: 700, marginTop: 2, color: '#f59e0b' }}>
+              {summary.pendingDecisions ?? pnlNodes.filter((p) => p.status === 'pending').length}
+              <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--openarp-text-tertiary)', marginLeft: 4 }}>
+                / {summary.totalDecisions ?? pnlNodes.length} 决策
+              </span>
+            </div>
+          </div>
+        </Col>
+        <Col xs={12} sm={6}>
+          <div
+            style={{
+              background: 'var(--openarp-surface)',
+              border: '1px solid var(--openarp-border)',
+              borderRadius: 8,
+              padding: '10px 14px',
+            }}
+          >
+            <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>总 P&L 风险敞口</Text>
+            <div style={{ fontSize: 18, fontWeight: 700, marginTop: 2, color: '#ef4444' }}>
+              {formatCurrency(
+                summary.totalPnlExposure ?? summary.estimatedRiskExposure,
+                summary.currency || '¥',
+              )}
+            </div>
+          </div>
+        </Col>
+      </Row>
 
-                <Tag
+      {/* ─── Unconfigured / Missing Data Guidance Banners ────────────────── */}
+      {error && (
+        <Alert
+          type="error"
+          showIcon
+          message="双图谱接口请求失败"
+          description={error}
+          action={
+            <Button size="small" onClick={loadGraph}>
+              重试
+            </Button>
+          }
+        />
+      )}
+
+      {!loading && !error && allExternalUnconfigured && (
+        <Alert
+          type="warning"
+          showIcon
+          icon={<DisconnectOutlined />}
+          message="外部动态世界信号连接器尚未配置"
+          description={
+            externalNodes.length === 0
+              ? '当前系统尚未接入外部数据源（如大宗商品行情、物流跟踪、汇率/宏调 Webhook）。接入后将自动在左列映射外部信号到企业内部本体与 P&L 敞口。'
+              : `检测到 ${externalNodes.length} 个外部连接器处于 unconfigured 待接入状态，请先完成连接器凭据与订阅配置。`
+          }
+          action={
+            <Button
+              type="primary"
+              size="small"
+              icon={<ApiOutlined />}
+              onClick={() => navigate('/admin/data-sources')}
+            >
+              前往配置连接器
+            </Button>
+          }
+        />
+      )}
+
+      {/* ─── Main Canvas + Right What-If Stress Test Drawer ─────────────── */}
+      <Row gutter={[14, 14]} style={{ flex: 1, minHeight: 560 }}>
+        <Col xs={24} lg={whatIfOpen ? 16 : 24} xl={whatIfOpen ? 17 : 24}>
+          <div
+            style={{
+              height: '100%',
+              minHeight: 560,
+              background: 'var(--openarp-surface)',
+              border: '1px solid var(--openarp-border)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              position: 'relative',
+            }}
+          >
+            {/* Three-Column Causal Axis Header */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr 1fr',
+                gap: 8,
+                padding: '10px 16px',
+                background: 'var(--openarp-surface-secondary)',
+                borderBottom: '1px solid var(--openarp-border)',
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#0ea5e9' }}>
+                <ApiOutlined />
+                <span>① 外部动态世界信号 ({externalNodes.length})</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#6366f1' }}>
+                <DatabaseOutlined />
+                <span>② 企业内部 ERP 本体 ({internalNodes.length})</span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#f59e0b' }}>
+                <FundProjectionScreenOutlined />
+                <span>③ P&L 风险与待裁决 ({pnlNodes.length})</span>
+              </div>
+            </div>
+
+            {/* Canvas Body */}
+            <div style={{ flex: 1, minHeight: 470, position: 'relative' }}>
+              {loading ? (
+                <div
                   style={{
-                    borderRadius: 6,
-                    fontSize: 10,
-                    background: `${activeDomain.accentColor}18`,
-                    color: activeDomain.accentColor,
-                    border: `1px solid ${activeDomain.accentColor}40`,
-                    fontWeight: 600,
+                    height: '100%',
+                    minHeight: 470,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 12,
                   }}
                 >
-                  {activeDomain.category}
-                </Tag>
-              </div>
-
-              <Paragraph style={{ fontSize: 12, color: 'var(--openarp-text-secondary)', margin: '8px 0 0', lineHeight: 1.5 }}>
-                {activeDomain.description}
-              </Paragraph>
-            </div>
-
-            {/* ─── Table Selector & Mode Switcher ───────────────────────── */}
-            <div style={{ marginBottom: 14 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12, fontWeight: 600 }}>
-                  Domain Entities ({activeDomain.tables.length}):
-                </Text>
-
-                {/* View Mode Switcher: Schema vs Live Data */}
-                <Segmented
-                  value={viewMode}
-                  onChange={(val) => setViewMode(val as 'schema' | 'data')}
-                  options={[
-                    {
-                      value: 'schema',
-                      label: (
-                        <Space size={4}>
-                          <TableOutlined />
-                          <span>Field Schema</span>
-                        </Space>
-                      ),
-                    },
-                    {
-                      value: 'data',
-                      label: (
-                        <Space size={4}>
-                          <EyeOutlined />
-                          <span>Live Records ({activeTable?.sampleData?.length || 0})</span>
-                        </Space>
-                      ),
-                    },
-                  ]}
-                  style={{
-                    background: 'var(--openarp-surface-secondary)',
-                    border: '1px solid var(--openarp-border-subtle)',
-                  }}
-                />
-              </div>
-
-              {/* Table Pills Switcher */}
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {activeDomain.tables.map((tbl) => {
-                  const isCurTable = tbl.tableName === activeTable.tableName;
-                  return (
-                    <div
-                      key={tbl.tableName}
-                      onClick={() => setSelectedTableName(tbl.tableName)}
-                      style={{
-                        padding: '4px 10px',
-                        borderRadius: 6,
-                        cursor: 'pointer',
-                        fontSize: 12,
-                        background: isCurTable ? `${activeDomain.accentColor}18` : 'var(--openarp-surface-secondary)',
-                        border: isCurTable
-                          ? `1px solid ${activeDomain.accentColor}`
-                          : '1px solid var(--openarp-border-subtle)',
-                        color: isCurTable ? 'var(--openarp-text-primary)' : 'var(--openarp-text-secondary)',
-                        fontWeight: isCurTable ? 600 : 400,
-                        transition: 'all 0.15s ease',
-                      }}
-                    >
-                      <TableOutlined style={{ marginRight: 6, color: isCurTable ? activeDomain.accentColor : 'var(--openarp-text-tertiary)' }} />
-                      <span>{tbl.tableName}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* ─── Mode 1: Fields Schema & Rules Mode ─────────────────────── */}
-            {viewMode === 'schema' && (
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {/* Active Table Details */}
-                <div style={{ background: 'var(--openarp-surface-secondary)', padding: '10px 12px', borderRadius: 6, border: '1px solid var(--openarp-border-subtle)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text strong style={{ color: 'var(--openarp-text-primary)', fontSize: 13 }}>
-                      {activeTable.displayName}
-                    </Text>
-                    <Tag style={{ fontSize: 10, margin: 0, background: 'var(--openarp-surface)', color: 'var(--openarp-text-secondary)', border: '1px solid var(--openarp-border-subtle)' }}>
-                      {activeTable.fields.length} Field Definitions
-                    </Tag>
-                  </div>
-                  <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 11, display: 'block', marginTop: 4 }}>
-                    {activeTable.description}
+                  <Spin size="large" />
+                  <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>
+                    正在从后端实时加载双图谱因果拓扑...
                   </Text>
                 </div>
-
-                {/* Fields Table */}
-                <div style={{ flex: 1, overflowY: 'auto' }}>
-                  <Table
-                    size="small"
-                    pagination={false}
-                    columns={schemaColumns}
-                    dataSource={activeTable.fields}
-                    rowKey="name"
-                  />
+              ) : !hasAnyNodes ? (
+                <div
+                  style={{
+                    height: '100%',
+                    minHeight: 470,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: 32,
+                  }}
+                >
+                  <Empty
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                    description={
+                      <div style={{ maxWidth: 420 }}>
+                        <Text strong style={{ display: 'block', marginBottom: 6, color: 'var(--openarp-text-primary)' }}>
+                          未接入外部数据源 / 暂无决策节点
+                        </Text>
+                        <Text style={{ fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
+                          当前数据库中暂无可映射的外部信号源、MDL 领域模型或待裁决决策记录。请先配置外部连接器或在蓝图编译器中同步数据库 Schema。
+                        </Text>
+                      </div>
+                    }
+                  >
+                    <Space wrap>
+                      <Button
+                        type="primary"
+                        icon={<ApiOutlined />}
+                        onClick={() => navigate('/admin/data-sources')}
+                      >
+                        前往配置连接器
+                      </Button>
+                      <Button
+                        icon={<PartitionOutlined />}
+                        onClick={() => navigate('/admin/blueprints')}
+                      >
+                        前往同步 MDL 蓝图
+                      </Button>
+                      <Button
+                        icon={<ThunderboltOutlined />}
+                        onClick={() => navigate('/admin/dashboard')}
+                      >
+                        前往决策简报流
+                      </Button>
+                    </Space>
+                  </Empty>
                 </div>
-
-                {/* Business Rules Constraint Section */}
-                {activeTable.businessRules && activeTable.businessRules.length > 0 && (
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: 'var(--openarp-text-primary)', marginBottom: 6 }}>
-                      <SafetyCertificateOutlined style={{ color: '#10b981' }} />
-                      <span>Domain Hard Business Rules</span>
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {activeTable.businessRules.map((rule, idx) => (
-                        <div
-                          key={idx}
-                          style={{
-                            background: 'var(--openarp-surface-secondary)',
-                            border: '1px solid var(--openarp-border-subtle)',
-                            padding: '6px 10px',
-                            borderRadius: 6,
-                            fontSize: 11,
-                            color: 'var(--openarp-primary)',
-                            lineHeight: '1.4',
-                          }}
-                        >
-                          {rule}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* ─── Mode 2: Live Table Records Data Mode ───────────────────── */}
-            {viewMode === 'data' && (
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {/* Search Bar & Stats */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                  <Input
-                    size="small"
-                    prefix={<SearchOutlined style={{ color: 'var(--openarp-text-tertiary)' }} />}
-                    placeholder={`Search ${activeTable.tableName} records...`}
-                    allowClear
-                    value={dataSearchText}
-                    onChange={(e) => setDataSearchText(e.target.value)}
+              ) : (
+                <ReactFlow
+                  nodes={flowNodes}
+                  edges={flowEdges}
+                  nodeTypes={nodeTypes}
+                  fitView
+                  fitViewOptions={{ padding: 0.18 }}
+                  onNodeClick={(_, node) => {
+                    setSelectedNodeId((prev) => (prev === node.id ? null : node.id));
+                  }}
+                  onPaneClick={() => setSelectedNodeId(null)}
+                  proOptions={{ hideAttribution: true }}
+                >
+                  <Background
+                    color={isDark ? '#27272a' : '#e4e4e7'}
+                    gap={18}
+                    size={1}
+                  />
+                  <Controls
                     style={{
+                      background: 'var(--openarp-surface)',
+                      border: '1px solid var(--openarp-border)',
                       borderRadius: 6,
                     }}
                   />
+                </ReactFlow>
+              )}
+            </div>
+
+            {/* Selected Node Causal Inspector Footer */}
+            {selectedFlowNode && (
+              <div
+                style={{
+                  padding: '10px 16px',
+                  background: 'var(--openarp-surface-secondary)',
+                  borderTop: '1px solid var(--openarp-border)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <NodeIndexOutlined style={{ color: '#3b82f6' }} />
+                  <Text strong style={{ fontSize: 12, color: 'var(--openarp-text-primary)' }}>
+                    已选中节点: {selectedFlowNode.data.title}
+                  </Text>
+                  <Tag style={{ margin: 0, fontSize: 11 }}>
+                    关联节点 {lineage ? lineage.connectedNodeIds.size - 1 : 0} 个 · 因果边{' '}
+                    {lineage ? lineage.connectedEdgeIds.size : 0} 条
+                  </Tag>
+                  {selectedFlowNode.data.status === 'unconfigured' && (
+                    <Button
+                      size="small"
+                      type="link"
+                      onClick={() => navigate('/admin/data-sources')}
+                      style={{ padding: 0, fontSize: 12 }}
+                    >
+                      去配置此连接器 →
+                    </Button>
+                  )}
+                </div>
+
+                <Space>
+                  <Button size="small" onClick={() => setSelectedNodeId(null)}>
+                    清除高亮
+                  </Button>
                   <Button
                     size="small"
-                    icon={<ReloadOutlined />}
-                    onClick={() => {
-                      message.success(`Refreshed data view for [${activeTable.tableName}]`);
-                    }}
+                    type="primary"
+                    icon={<ArrowRightOutlined />}
+                    onClick={() => handleJumpToCockpit(false)}
                   >
-                    Refresh
+                    前往决策简报流处理
                   </Button>
-                </div>
-
-                {/* Live Data Grid */}
-                <div style={{ flex: 1, overflowX: 'auto', overflowY: 'auto' }}>
-                  <Table
-                    size="small"
-                    scroll={{ x: 'max-content' }}
-                    pagination={{ pageSize: 5, size: 'small' }}
-                    columns={dynamicDataColumns}
-                    dataSource={filteredSampleData}
-                    rowKey="id"
-                  />
-                </div>
+                </Space>
               </div>
             )}
-
-            {/* ─── Bottom Actions ────────────────────────────────────────── */}
-            <div style={{ borderTop: '1px solid var(--openarp-border-subtle)', paddingTop: 12, marginTop: 10 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>
-                  Bounded Context: <strong>{activeDomain.boundedContext}</strong>
-                </span>
-                <Button
-                  size="small"
-                  type="primary"
-                  icon={<ThunderboltOutlined />}
-                  style={{
-                    background: 'var(--openarp-primary)',
-                    borderColor: 'var(--openarp-primary)',
-                    borderRadius: 6,
-                    fontWeight: 600,
-                  }}
-                  onClick={() => {
-                    navigate('/admin/operations');
-                  }}
-                >
-                  Invoke Domain Workflow in Workbench ➔
-                </Button>
-              </div>
-            </div>
           </div>
         </Col>
+
+        {/* ─── Right What-If Stress Test Drawer ──────────────────────────── */}
+        {whatIfOpen && (
+          <Col xs={24} lg={8} xl={7}>
+            <div
+              style={{
+                height: '100%',
+                minHeight: 560,
+                background: 'var(--openarp-surface)',
+                border: '1px solid var(--openarp-border)',
+                borderRadius: 10,
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+              }}
+            >
+              {/* Drawer Header */}
+              <div
+                style={{
+                  padding: '12px 16px',
+                  background: 'var(--openarp-surface-secondary)',
+                  borderBottom: '1px solid var(--openarp-border)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <Space size={8}>
+                  <SlidersOutlined style={{ color: '#f59e0b' }} />
+                  <Text strong style={{ fontSize: 13, color: 'var(--openarp-text-primary)' }}>
+                    What-If 压力测试抽屉
+                  </Text>
+                </Space>
+                <Tooltip title="收起抽屉">
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<CloseOutlined />}
+                    onClick={() => setWhatIfOpen(false)}
+                  />
+                </Tooltip>
+              </div>
+
+              {/* Drawer Content */}
+              <div style={{ flex: 1, padding: 16, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {!hasDecisions ? (
+                  <div
+                    style={{
+                      flex: 1,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'center',
+                      gap: 14,
+                    }}
+                  >
+                    <Alert
+                      type="info"
+                      showIcon
+                      icon={<ExclamationCircleOutlined />}
+                      message="暂无决策推演数据"
+                      description="当前系统尚未生成 arp_decisions 待裁决节点。What-If 敏感度滑块已禁用，请先前往决策简报流创建决策推演。"
+                    />
+                    <div
+                      style={{
+                        padding: 12,
+                        borderRadius: 8,
+                        border: '1px dashed var(--openarp-border)',
+                        opacity: 0.55,
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
+                        外部冲击敏感度滑块 (已禁用)
+                      </Text>
+                      <Slider disabled value={0} min={-50} max={100} />
+                    </div>
+                    <Button
+                      type="primary"
+                      icon={<ThunderboltOutlined />}
+                      block
+                      onClick={() => navigate('/admin/dashboard')}
+                    >
+                      前往决策简报流创建决策推演
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    {/* Target Decision Selector */}
+                    <div>
+                      <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)', display: 'block', marginBottom: 6 }}>
+                        目标裁决节点 (来自 arp_decisions)
+                      </Text>
+                      <Select
+                        style={{ width: '100%' }}
+                        value={activeDecision?.id}
+                        onChange={(val) => {
+                          setSelectedDecisionId(val);
+                          setSelectedNodeId(val);
+                        }}
+                        options={pnlNodes.map((p) => ({
+                          value: p.id,
+                          label: `${p.title || p.label || p.name || p.id} (${p.status || 'pending'})`,
+                        }))}
+                      />
+                    </div>
+
+                    {/* Baseline & Stressed Exposure Summary */}
+                    <div
+                      style={{
+                        background: 'var(--openarp-surface-secondary)',
+                        border: '1px solid var(--openarp-border-subtle)',
+                        borderRadius: 8,
+                        padding: 12,
+                      }}
+                    >
+                      <Row gutter={[8, 8]}>
+                        <Col span={12}>
+                          <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>基准 P&L 敞口</Text>
+                          <div style={{ fontSize: 15, fontWeight: 700, fontFamily: 'monospace' }}>
+                            {formatCurrency(whatIfAnalysis.baseExposure, whatIfAnalysis.currency)}
+                          </div>
+                        </Col>
+                        <Col span={12}>
+                          <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>压力测试后敞口</Text>
+                          <div
+                            style={{
+                              fontSize: 15,
+                              fontWeight: 700,
+                              fontFamily: 'monospace',
+                              color:
+                                (whatIfAnalysis.marginalDelta ?? 0) > 0
+                                  ? '#ef4444'
+                                  : (whatIfAnalysis.marginalDelta ?? 0) < 0
+                                  ? '#10b981'
+                                  : 'var(--openarp-text-primary)',
+                            }}
+                          >
+                            {formatCurrency(whatIfAnalysis.stressedExposure, whatIfAnalysis.currency)}
+                          </div>
+                        </Col>
+                      </Row>
+                      {typeof whatIfAnalysis.marginalDelta === 'number' && (
+                        <div
+                          style={{
+                            marginTop: 8,
+                            paddingTop: 8,
+                            borderTop: '1px solid var(--openarp-border-subtle)',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            fontSize: 12,
+                          }}
+                        >
+                          <Text style={{ color: 'var(--openarp-text-secondary)' }}>边际增量影响</Text>
+                          <Text
+                            strong
+                            style={{
+                              fontFamily: 'monospace',
+                              color: whatIfAnalysis.marginalDelta >= 0 ? '#ef4444' : '#10b981',
+                            }}
+                          >
+                            {whatIfAnalysis.marginalDelta >= 0 ? '+' : ''}
+                            {formatCurrency(whatIfAnalysis.marginalDelta, whatIfAnalysis.currency)}
+                          </Text>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Sensitivity Slider */}
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                        <Text strong style={{ fontSize: 12 }}>
+                          外部波动敏感度冲击
+                        </Text>
+                        <Tag color={sensitivityPct > 0 ? 'volcano' : sensitivityPct < 0 ? 'green' : 'default'} style={{ margin: 0 }}>
+                          {sensitivityPct >= 0 ? `+${sensitivityPct}%` : `${sensitivityPct}%`}
+                        </Tag>
+                      </div>
+                      <Slider
+                        min={-50}
+                        max={100}
+                        step={5}
+                        disabled={!whatIfAnalysis.canSimulate}
+                        value={sensitivityPct}
+                        onChange={(v) => setSensitivityPct(v)}
+                        marks={{
+                          [-50]: '-50%',
+                          0: '0%',
+                          50: '+50%',
+                          100: '+100%',
+                        }}
+                      />
+                    </div>
+
+                    <Divider style={{ margin: '4px 0' }} />
+
+                    {/* Decision Options Marginal Impact */}
+                    <div style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)', display: 'block', marginBottom: 8 }}>
+                        候选决策方案边际对冲效果 ({whatIfAnalysis.options.length})
+                      </Text>
+
+                      {whatIfAnalysis.options.length === 0 ? (
+                        <Alert
+                          type="warning"
+                          showIcon
+                          message="该决策暂无预设对冲选项"
+                          description="可直接前往决策简报流由 AI Agent 生成备选执行方案。"
+                        />
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {whatIfAnalysis.options.map((opt) => {
+                            const isPicked = selectedOptionKey === opt.key;
+                            return (
+                              <div
+                                key={opt.key}
+                                onClick={() => setSelectedOptionKey(opt.key)}
+                                style={{
+                                  padding: '10px 12px',
+                                  borderRadius: 8,
+                                  cursor: 'pointer',
+                                  background: isPicked
+                                    ? isDark
+                                      ? 'rgba(59,130,246,0.12)'
+                                      : 'rgba(37,99,235,0.06)'
+                                    : 'var(--openarp-surface-secondary)',
+                                  border: isPicked
+                                    ? '1.5px solid var(--openarp-primary)'
+                                    : '1px solid var(--openarp-border-subtle)',
+                                  transition: 'all 0.15s ease',
+                                }}
+                              >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                                  <Text strong style={{ fontSize: 12, color: 'var(--openarp-text-primary)' }}>
+                                    {opt.title}
+                                  </Text>
+                                  {opt.recommended && (
+                                    <Tag color="green" style={{ margin: 0, fontSize: 10 }}>
+                                      推荐
+                                    </Tag>
+                                  )}
+                                </div>
+                                {opt.description && (
+                                  <Paragraph
+                                    ellipsis={{ rows: 2 }}
+                                    style={{ fontSize: 11, color: 'var(--openarp-text-secondary)', margin: '4px 0 6px' }}
+                                  >
+                                    {opt.description}
+                                  </Paragraph>
+                                )}
+                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontFamily: 'monospace' }}>
+                                  <span style={{ color: 'var(--openarp-text-tertiary)' }}>
+                                    压力后方案收益/缓释:
+                                  </span>
+                                  <span style={{ fontWeight: 600, color: '#10b981' }}>
+                                    {typeof opt.adjustedImpact === 'number'
+                                      ? formatCurrency(opt.adjustedImpact, whatIfAnalysis.currency)
+                                      : '待评估'}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {/* Drawer Footer Actions */}
+              {hasDecisions && (
+                <div
+                  style={{
+                    padding: '12px 16px',
+                    borderTop: '1px solid var(--openarp-border)',
+                    background: 'var(--openarp-surface-secondary)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <Button
+                    type="primary"
+                    icon={<SendOutlined />}
+                    block
+                    onClick={() => handleJumpToCockpit(true)}
+                  >
+                    一键推送推演并前往审批
+                  </Button>
+                  <Button
+                    icon={<ThunderboltOutlined />}
+                    block
+                    onClick={() => handleJumpToCockpit(false)}
+                  >
+                    前往决策简报流查看详情
+                  </Button>
+                </div>
+              )}
+            </div>
+          </Col>
+        )}
       </Row>
     </div>
   );

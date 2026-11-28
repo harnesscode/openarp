@@ -27,11 +27,12 @@ export interface PreflightGuardResult {
 
 export interface PreflightCheckContext {
   actionName: string;
-  toolType?: 'bash' | 'sql' | 'a2data' | 'blueprint_action' | 'file_edit' | 'skill';
+  toolType?: 'bash' | 'sql' | 'a2data' | 'blueprint_action' | 'file_edit' | 'skill' | 'api';
   payload?: Record<string, any>;
   queryOrCommand?: string;
   targetCollection?: string;
   targetPath?: string;
+  targetFields?: string[];
   governingRules?: Array<{
     code: string;
     expression?: {
@@ -55,7 +56,7 @@ export class PreflightGuardEngine {
     // 1. Validator: Protected Asset Boundary
     const protectedCheck = checkProtectedAsset({
       collection: context.targetCollection,
-      fields: context.payload ? Object.keys(context.payload) : undefined,
+      fields: context.targetFields || (context.payload ? Object.keys(context.payload) : undefined),
       operation: context.actionName,
       path: context.targetPath,
     });

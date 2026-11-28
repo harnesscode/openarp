@@ -9,6 +9,20 @@ export type { AnthropicConfig } from './llm/providers/anthropic';
 export { QwenProvider } from './llm/providers/qwen';
 export { MockLLMProvider } from './llm/providers/mock';
 export { generateStructured, zodToJsonSchema } from './llm/structured-output';
+export {
+  EnterpriseModelGateway,
+  CREDIT_USD_VALUE,
+  DEFAULT_MONTHLY_CREDIT_CAP,
+} from './llm/gateway';
+export type {
+  ModelRouteConfig,
+  GatewayTier,
+  EnterpriseModelGatewayConfig,
+  GatewayRoutingRequest,
+  GatewayExecutionResult,
+  ModelUsageStats,
+  GatewayStatus,
+} from './llm/gateway';
 export { OpenArpLanguageModelBridge, createOpenArpLanguageModelProvider } from './llm/openarp-provider-bridge';
 export type {
   LanguageModelV1CallOptions,
@@ -130,3 +144,21 @@ export * from './semantic-sql';
 
 // Natural Language Business Blueprint Studio Generator (ARP Phase 4)
 export * from './blueprint';
+
+// Enterprise MCP Server (JSON-RPC 2.0)
+export {
+  OpenArpMcpServer,
+  MCP_PROTOCOL_VERSION,
+  MCP_SERVER_NAME,
+} from './mcp/server';
+export type {
+  JsonRpcRequest,
+  JsonRpcError,
+  JsonRpcResponse,
+  McpToolDescriptor,
+  McpResourceDescriptor,
+  McpAbacPolicy,
+  McpServerContext,
+  OpenArpMcpServerOptions,
+  McpPendingApprovalReceipt,
+} from './mcp/server';

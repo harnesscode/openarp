@@ -1,5 +1,5 @@
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
-export type ContentType = 'schema' | 'collection' | 'workflow' | 'page';
+export type ContentType = 'schema' | 'collection' | 'workflow' | 'page' | 'mcp_tool';
 
 export interface ApprovalRequest {
   id: string;

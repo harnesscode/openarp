@@ -1,4 +1,12 @@
-import { MdlSchema, SemanticQueryIntent, SemanticQueryResult, SemanticCrudIntent, SemanticCrudResult, SemanticAskResponse } from './types';
+import {
+  MdlSchema,
+  SemanticCompileOptions,
+  SemanticQueryIntent,
+  SemanticQueryResult,
+  SemanticCrudIntent,
+  SemanticCrudResult,
+  SemanticAskResponse,
+} from './types';
 import { SemanticSqlCompiler } from './sql-compiler';
 import { SemanticRagService } from './rag-service';
 import { LLMManager } from '../llm/manager';
@@ -34,8 +42,9 @@ export class SemanticAskPipeline {
 
   /**
    * Natural Language Query to Safe SQL Execution with Self-Correction Loop
+   * and optional ABAC row-level / column-level enforcement.
    */
-  async ask(userPrompt: string): Promise<SemanticQueryResult> {
+  async ask(userPrompt: string, options?: SemanticCompileOptions): Promise<SemanticQueryResult> {
     const startTime = Date.now();
 
     // 1. Semantic RAG context extraction
@@ -44,8 +53,8 @@ export class SemanticAskPipeline {
     // 2. Stage 1: Generate Semantic Query Intent via LLM
     let intent = await this.generateIntent(userPrompt, compactPromptContext, matchedModels.map((m) => m.name), suggestedMetrics);
 
-    // 3. Stage 2: Compile to SQL
-    let sql = this.compiler.compile(intent);
+    // 3. Stage 2: Compile to SQL (with optional ABAC scopeFilters & maskedFields)
+    let sql = this.compiler.compile(intent, options);
     let rows: any[] = [];
     let selfCorrected = false;
 
@@ -63,11 +72,28 @@ export class SemanticAskPipeline {
         if (attempt < maxRetries) {
           // Attempt self-correction by asking LLM to refine the intent given the SQL error
           intent = await this.correctIntent(userPrompt, sql, err.message, compactPromptContext);
-          sql = this.compiler.compile(intent);
+          sql = this.compiler.compile(intent, options);
         } else {
           throw new Error(`SQL Execution failed after ${maxRetries} self-correction attempts: ${lastError?.message}`);
         }
       }
+    }
+
+    // Defense-in-depth column masking on returned rows
+    if (options?.maskedFields && options.maskedFields.length > 0 && rows.length > 0) {
+      const maskedSet = new Set(options.maskedFields.map((f) => f.trim().toLowerCase()));
+      rows = rows.map((row) => {
+        const maskedRow: Record<string, any> = {};
+        for (const [k, v] of Object.entries(row)) {
+          const colShort = k.includes('.') ? k.split('.').pop()! : k;
+          if (maskedSet.has(k.toLowerCase()) || maskedSet.has(colShort.toLowerCase())) {
+            maskedRow[k] = '***';
+          } else {
+            maskedRow[k] = v;
+          }
+        }
+        return maskedRow;
+      });
     }
 
     const executionTimeMs = Date.now() - startTime;
@@ -272,7 +298,7 @@ Rules:
    */
   async askOrMutate(
     userPrompt: string,
-    options?: { dryRun?: boolean }
+    options?: { dryRun?: boolean; compileOptions?: SemanticCompileOptions }
   ): Promise<SemanticAskResponse> {
     if (this.isCrudIntent(userPrompt)) {
       const crudIntent = await this.parseNaturalLanguageCrud(userPrompt);
@@ -284,7 +310,7 @@ Rules:
       };
     }
 
-    const queryResult = await this.ask(userPrompt);
+    const queryResult = await this.ask(userPrompt, options?.compileOptions);
     return {
       resultType: 'query',
       ...queryResult,

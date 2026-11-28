@@ -86,7 +86,7 @@ export class EnterprisePermissionPipeline {
     // ── Tier 1: Hardcoded Protected Asset Defense (Absolute Non-Bypassable) ──
     const protectedCheck = checkProtectedAsset({
       collection: context.targetCollection,
-      fields: context.payload ? Object.keys(context.payload) : undefined,
+      fields: context.targetFields || (context.payload ? Object.keys(context.payload) : undefined),
       operation: context.actionName,
       path: context.targetPath,
     });

@@ -9,7 +9,6 @@ interface AdminGuardProps {
 
 /**
  * AdminGuard — blocks access to /admin/* routes for non-admin users.
- * Redirects to /apps (end-user portal).
  */
 export function AdminGuard({ currentUser, currentRole, children }: AdminGuardProps) {
   const location = useLocation();
@@ -24,7 +23,7 @@ export function AdminGuard({ currentUser, currentRole, children }: AdminGuardPro
     currentRole === 'developer';
 
   if (!isAdmin) {
-    return <Navigate to="/apps" replace />;
+    return <Navigate to="/login" replace />;
   }
 
   return <>{children}</>;

@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
+  AIPermissionManager,
+  aiPermissionMiddleware,
   EnterprisePermissionPipeline,
   PreflightGuardEngine,
   DecoupledRiskClassifier,
@@ -269,6 +271,97 @@ describe('Enterprise Autonomous Security & Permission Engine', () => {
       expect(deniedResult.allowed).toBe(false);
       expect(deniedResult.decision).toBe('deny');
       expect(deniedResult.rationale).toContain('企业 Deny 策略命中');
+    });
+  });
+
+  describe('aiPermissionMiddleware 5-Tier Pipeline Integration', () => {
+    it('returns 403 when pipeline evaluates decision === "deny"', async () => {
+      const pm = new AIPermissionManager();
+      const pipeline = new EnterprisePermissionPipeline({
+        mode: 'bypassPermissions',
+        denyRules: ['danger:mass_export'],
+      });
+      const middleware = aiPermissionMiddleware(pm, pipeline);
+      const ctx: any = {
+        path: '/api/ai/execute',
+        method: 'POST',
+        state: { currentUser: { id: 'u1', roles: [{ name: 'admin' }] } },
+        request: { body: { actionName: 'danger:mass_export' } },
+        action: { params: {} },
+        status: 200,
+        body: {},
+      };
+
+      let nextCalled = false;
+      await middleware(ctx, async () => {
+        nextCalled = true;
+      });
+
+      expect(nextCalled).toBe(false);
+      expect(ctx.status).toBe(403);
+      expect(ctx.body.evaluation.decision).toBe('deny');
+    });
+
+    it('returns 202 with evaluation when pipeline evaluates decision === "ask"', async () => {
+      const pm = new AIPermissionManager();
+      const pipeline = new EnterprisePermissionPipeline({ mode: 'default' });
+      const middleware = aiPermissionMiddleware(pm, pipeline);
+      const ctx: any = {
+        path: '/api/ai/execute',
+        method: 'POST',
+        state: { currentUser: { id: 'u1', roles: [{ name: 'admin' }] } },
+        request: {
+          body: {
+            actionName: 'adjust_customer_credit',
+            collection: 'customers',
+            data: { amount: 2500000 },
+          },
+        },
+        action: { params: {} },
+        status: 200,
+        body: {},
+      };
+
+      let nextCalled = false;
+      await middleware(ctx, async () => {
+        nextCalled = true;
+      });
+
+      expect(nextCalled).toBe(false);
+      expect(ctx.status).toBe(202);
+      expect(ctx.body.status).toBe('pending_approval');
+      expect(ctx.body.evaluation.decision).toBe('ask');
+    });
+
+    it('attaches ctx.state.permissionEvaluation and proceeds when decision === "allow"', async () => {
+      const pm = new AIPermissionManager();
+      const pipeline = new EnterprisePermissionPipeline({ mode: 'acceptSafe' });
+      const middleware = aiPermissionMiddleware(pm, pipeline);
+      const ctx: any = {
+        path: '/api/ai/query',
+        method: 'GET',
+        state: { currentUser: { id: 'u1', roles: [{ name: 'admin' }] } },
+        request: {
+          body: {
+            actionName: 'query_orders',
+            query: 'SELECT id, status FROM orders WHERE id = 1',
+            collection: 'orders',
+          },
+        },
+        action: { params: {} },
+        status: 200,
+        body: {},
+      };
+
+      let nextCalled = false;
+      await middleware(ctx, async () => {
+        nextCalled = true;
+      });
+
+      expect(nextCalled).toBe(true);
+      expect(ctx.status).toBe(200);
+      expect(ctx.state.permissionEvaluation).toBeDefined();
+      expect(ctx.state.permissionEvaluation.decision).toBe('allow');
     });
   });
 });

@@ -116,7 +116,16 @@ export async function createApp(): Promise<Application> {
         try {
           const { ExternalDataConnector } = await importEe('@openarp-ee/connectors');
           const connector = new ExternalDataConnector();
-          ctx.body = { data: connector.listSources() };
+          const sources = connector.listSources().map((s: any) => ({
+            id: s.id,
+            name: s.name,
+            description: s.description,
+            type: s.type,
+            endpoint: s.endpoint,
+            refreshIntervalSeconds: s.refreshIntervalSeconds,
+            status: s.status ?? (s.endpoint ? 'configured' : 'unconfigured'),
+          }));
+          ctx.body = { data: sources };
         } catch (e: any) {
           ctx.status = 500;
           ctx.body = { error: e.message };
@@ -152,7 +161,13 @@ export async function createApp(): Promise<Application> {
         try {
           const { TenantAgentGovernanceManager } = await importEe('@openarp-ee/governance');
           const gov = new TenantAgentGovernanceManager();
-          ctx.body = { data: gov.getTenantPolicy('default') };
+          ctx.body = {
+            data: {
+              ...gov.getTenantPolicy('default'),
+              usage: gov.getUsageStats('default'),
+              quotaStatus: gov.checkQuotaWithGracefulDowngrade('default', {}),
+            },
+          };
         } catch (e: any) {
           ctx.status = 500;
           ctx.body = { error: e.message };

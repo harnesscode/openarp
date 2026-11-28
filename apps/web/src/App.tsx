@@ -1,10 +1,9 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   BrowserRouter,
   Routes,
   Route,
   Navigate,
-  useNavigate,
 } from 'react-router-dom';
 import {
   ClientApplication,
@@ -33,45 +32,27 @@ import {
   Table,
   Modal,
   Avatar,
-  Dropdown,
   Select,
   Popconfirm,
-  Alert,
   Upload,
 } from 'antd';
 import {
   UserOutlined,
   LockOutlined,
-  DatabaseOutlined,
   ThunderboltOutlined,
-  AppstoreOutlined,
-  CheckCircleOutlined,
-  RocketOutlined,
   ApiOutlined,
-  PlusOutlined,
   DeleteOutlined,
-  ReloadOutlined,
-  LoadingOutlined,
   FolderOpenOutlined,
   CloudUploadOutlined,
   FileOutlined,
   CopyOutlined,
   DownloadOutlined,
   EyeOutlined,
-  InfoCircleOutlined,
 } from '@ant-design/icons';
 
 // Local layout and page components
 import { PlatformLayout } from './layouts/PlatformLayout';
-import { AppLayout } from './layouts/AppLayout';
-import { AppLauncherPage } from './pages/AppLauncherPage';
-import { SchemaPage } from './pages/SchemaPage';
-import { AppManagementPage } from './pages/AppManagementPage';
-import { AppWorkspacePage } from './pages/AppWorkspacePage';
-import { ClipsPage } from './pages/modules/ClipsPage';
 import { AdminGuard } from './guards/AdminGuard';
-import { AppGuard } from './guards/AppGuard';
-import { OpenarpRobotIcon } from './components/OpenarpRobotIcon';
 import { BlueprintStudioPage } from './pages/BlueprintStudioPage';
 import { ExecutiveCockpitPage } from './pages/ExecutiveCockpitPage';
 import { DualGraphMeshPage } from './pages/DualGraphMeshPage';
@@ -82,7 +63,6 @@ import { McpManagementPage } from './pages/McpManagementPage';
 import { DataSourcesPage } from './pages/DataSourcesPage';
 import { ModelManagementPage } from './pages/ModelManagementPage';
 import { UsersManagementPage } from './pages/UsersManagementPage';
-import { getStoredEdition } from './utils/edition';
 
 const { Title, Text, Paragraph } = Typography;
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
@@ -191,186 +171,7 @@ function LoginPage({ onLogin }: { onLogin: (user: any, role: string) => void }) 
   );
 }
 
-// ─── Platform admin pages (previously in App.tsx) ─────────────────────────────
-
-function DashboardContent({ onOpenAIPanel }: { onOpenAIPanel: () => void }) {
-  const { token } = theme.useToken();
-  const navigate = useNavigate();
-  const [stats, setStats] = useState({ apps: 0, collections: 0, workflows: 0, users: 1 });
-  const [serverOk, setServerOk] = useState<boolean | null>(null);
-  const [recentApps, setRecentApps] = useState<any[]>([]);
-
-  useEffect(() => {
-    apiFetch<any>('/api/health').then(() => setServerOk(true)).catch(() => setServerOk(false));
-    Promise.all([
-      apiFetch<any>('/api/apps?pageSize=100').catch(() => null),
-      apiFetch<any>('/api/collections?pageSize=1').catch(() => null),
-      apiFetch<any>('/api/workflows?pageSize=1').catch(() => null),
-      apiFetch<any>('/api/users?pageSize=1').catch(() => null),
-    ]).then(([apps, cols, wfs, users]) => {
-      setStats({
-        apps: apps?.meta?.count ?? 0,
-        collections: cols?.meta?.count ?? 0,
-        workflows: wfs?.meta?.count ?? 0,
-        users: users?.meta?.count ?? 1,
-      });
-      setRecentApps((apps?.data ?? []).slice(0, 4));
-    });
-  }, []);
-
-  const DEMO_PROMPTS = ['Create a CRM with customers, contacts and deals', 'Build an inventory management app', 'Design a project tracking dashboard'];
-
-  return (
-    <div style={{ padding: 24 }}>
-      <div style={{ marginBottom: 24 }}>
-        <Title level={3} style={{ margin: 0 }}>Dashboard</Title>
-        <Text type="secondary">Platform Overview — AI-Native Application Platform</Text>
-      </div>
-      <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-        <Col xs={12} sm={6}>
-          <Card variant="borderless" style={{ background: token.colorBgTextHover, cursor: 'pointer' }} onClick={() => navigate('/admin/apps')}>
-            <Statistic title="Apps" value={stats.apps} prefix={<AppstoreOutlined style={{ color: token.colorPrimary }} />} />
-          </Card>
-        </Col>
-        <Col xs={12} sm={6}>
-          <Card variant="borderless" style={{ background: token.colorBgTextHover }}>
-            <Statistic title="Collections" value={stats.collections} prefix={<DatabaseOutlined style={{ color: '#1677ff' }} />} />
-          </Card>
-        </Col>
-        <Col xs={12} sm={6}>
-          <Card variant="borderless" style={{ background: token.colorBgTextHover }}>
-            <Statistic title="Workflows" value={stats.workflows} prefix={<ThunderboltOutlined style={{ color: token.colorWarning }} />} />
-          </Card>
-        </Col>
-        <Col xs={12} sm={6}>
-          <Card variant="borderless" style={{ background: token.colorBgTextHover }}>
-            <Statistic title="Users" value={stats.users} prefix={<UserOutlined style={{ color: token.colorSuccess }} />} />
-          </Card>
-        </Col>
-      </Row>
-
-      {/* Recent Apps */}
-      {recentApps.length > 0 && (
-        <Card title={<Space><AppstoreOutlined style={{ color: token.colorPrimary }} /><span>Your Apps</span></Space>} size="small" style={{ marginBottom: 16 }} extra={<Button size="small" type="link" onClick={() => navigate('/admin/apps')}>View All</Button>}>
-          <Row gutter={[12, 12]}>
-            {recentApps.map((app: any) => {
-              const statusCfg: any = { draft: 'orange', published: 'green', archived: 'default' };
-              return (
-                <Col key={app.name} xs={12} sm={6}>
-                  <Card
-                    size="small"
-                    hoverable
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => navigate(`/admin/apps/${app.name}`)}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontSize: 20 }}>{app.icon || '📦'}</span>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{app.title}</div>
-                        <Tag color={statusCfg[app.status] || 'default'} style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>{app.status}</Tag>
-                      </div>
-                    </div>
-                  </Card>
-                </Col>
-              );
-            })}
-          </Row>
-        </Card>
-      )}
-
-      <Card title="System Status" size="small" style={{ marginBottom: 16 }} extra={
-        serverOk === null ? <Tag icon={<LoadingOutlined />}>Checking...</Tag>
-          : serverOk ? <Tag icon={<CheckCircleOutlined />} color="success">Online</Tag>
-            : <Tag color="error">Offline</Tag>
-      }>
-        <Text type="secondary">Version 0.1.0</Text>
-      </Card>
-
-      <Card title={<Space><RocketOutlined style={{ color: token.colorPrimary }} /><span>Quick Start with AI</span></Space>} size="small" style={{ marginBottom: 16 }}>
-        <Paragraph type="secondary" style={{ marginBottom: 12 }}>
-          Describe what you want to build. AI will generate collections, schemas, workflows and wire them into an App.
-        </Paragraph>
-        <Space wrap>
-          {DEMO_PROMPTS.map((p) => (
-            <Tag key={p} color="blue" style={{ cursor: 'pointer' }} onClick={onOpenAIPanel}>{p}</Tag>
-          ))}
-        </Space>
-      </Card>
-
-      <Card title={<Space><ApiOutlined style={{ color: token.colorPrimary }} /><span>AI-Native Architecture</span></Space>} size="small">
-        <Row gutter={[16, 16]}>
-          <Col xs={24} sm={8}><Card size="small" title="A2App" variant="borderless"><Text type="secondary" style={{ fontSize: 12 }}>Natural Language → Complete App (collections + pages + menus + roles)</Text></Card></Col>
-          <Col xs={24} sm={8}><Card size="small" title="A2Page" variant="borderless"><Text type="secondary" style={{ fontSize: 12 }}>Natural Language → Page Schema → Menu item in an App</Text></Card></Col>
-          <Col xs={24} sm={8}><Card size="small" title="A2Data" variant="borderless"><Text type="secondary" style={{ fontSize: 12 }}>Natural Language → Page-level data actions (filter, create, update)</Text></Card></Col>
-        </Row>
-      </Card>
-    </div>
-  );
-}
-
-function UsersPage() {
-  const [users, setUsers] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [form] = Form.useForm();
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try { const res = await apiFetch<any>('/api/users?pageSize=50'); setUsers(res?.data ?? []); }
-    catch (err: any) { message.error(err.message); }
-    finally { setLoading(false); }
-  }, []);
-  useEffect(() => { load(); }, [load]);
-
-  const handleInvite = async (values: any) => {
-    try {
-      await apiFetch('/api/users/register', { method: 'POST', body: JSON.stringify({ values }) });
-      message.success('User created'); setOpen(false); form.resetFields(); load();
-    } catch (err: any) { message.error(err.message); }
-  };
-
-  const columns = [
-    { title: 'User', key: 'user', render: (_: any, r: any) => <Space><Avatar icon={<UserOutlined />} size="small" style={{ background: '#6366f1' }} /><div><Text strong style={{ color: '#f8fafc' }}>{r.nickname || r.username}</Text><br /><Text style={{ fontSize: 12, color: '#94a3b8' }}>@{r.username}</Text></div></Space> },
-    { title: 'Email', dataIndex: 'email', key: 'email', render: (v: string) => <span style={{ color: '#cbd5e1' }}>{v || 'Not Set'}</span> },
-    { title: 'Status', dataIndex: 'status', key: 'status', render: (v: string) => <Tag color={v === 'active' ? 'success' : 'default'} style={{ borderRadius: 6 }}>{v}</Tag> },
-  ];
-
-  return (
-    <div className="openarp-page-container" style={{ minHeight: '100%' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-        <div>
-          <Space align="center">
-            <span style={{ fontSize: 24 }}>👥</span>
-            <Title level={3} style={{ margin: 0, color: '#f8fafc', fontWeight: 700 }}>Organization Members & Access Control (ABAC)</Title>
-            <Tag color="purple" style={{ borderRadius: 8, fontSize: 11, background: 'rgba(168, 85, 247, 0.15)', color: '#c084fc', border: '1px solid rgba(168, 85, 247, 0.3)' }}>
-              ABAC Dynamic Roles
-            </Tag>
-          </Space>
-          <Paragraph style={{ color: '#94a3b8', margin: '4px 0 0', fontSize: 13 }}>
-            Centralized governance for user accounts and role authorizations with ABAC attribute access control and dual-rail transaction gates.
-          </Paragraph>
-        </div>
-        <Space>
-          <Button icon={<ReloadOutlined />} onClick={load} style={{ background: '#162032', borderColor: '#1e293b', color: '#94a3b8' }}>Refresh</Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)} style={{ background: '#6366f1', borderColor: '#6366f1' }}>Add Member</Button>
-        </Space>
-      </div>
-
-      <Card style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: 12 }}>
-        <Table dataSource={users} columns={columns} rowKey="id" loading={loading} size="small" />
-      </Card>
-
-      <Modal title="Add Member Account" open={open} onCancel={() => setOpen(false)} onOk={() => form.submit()} okText="Confirm & Create">
-        <Form form={form} layout="vertical" onFinish={handleInvite}>
-          <Form.Item label="Username" name="username" rules={[{ required: true }]}><Input placeholder="e.g. analyst_01" /></Form.Item>
-          <Form.Item label="Work Email" name="email"><Input type="email" placeholder="name@company.com" /></Form.Item>
-          <Form.Item label="Display Name / Full Name" name="nickname"><Input placeholder="e.g. Alex Zhang" /></Form.Item>
-          <Form.Item label="Initial Password" name="password" rules={[{ required: true }]}><Input.Password /></Form.Item>
-        </Form>
-      </Modal>
-    </div>
-  );
-}
+// ─── Platform admin pages ───────────────────────────────────────────────────
 
 function SettingsPage() {
   const { token } = theme.useToken();
@@ -758,7 +559,7 @@ function AppRoutes({ currentUser, currentRole, onSignOut }: { currentUser: any; 
         {/* Login */}
         <Route path="/login" element={
           currentUser
-            ? <Navigate to={currentRole === 'root' || currentRole === 'admin' || currentRole === 'developer' ? '/admin/dashboard' : '/apps'} replace />
+            ? <Navigate to="/admin/dashboard" replace />
             : null
         } />
 
@@ -778,52 +579,19 @@ function AppRoutes({ currentUser, currentRole, onSignOut }: { currentUser: any; 
                 <Route path="mcp" element={<McpManagementPage />} />
                 <Route path="data-sources" element={<DataSourcesPage />} />
                 <Route path="users" element={<UsersManagementPage />} />
-                <Route path="apps" element={<AppManagementPage />} />
-                <Route path="apps/:appId" element={<AppWorkspacePage />} />
-                <Route path="apps/:appId/:tabKey" element={<AppWorkspacePage />} />
-                <Route path="clips" element={<ClipsPage />} />
-                <Route path="modules/clips" element={<ClipsPage />} />
-                <Route path="users" element={<UsersPage />} />
                 <Route path="files" element={<FilesPage />} />
                 <Route path="settings" element={<SettingsPage />} />
-                <Route index element={<Navigate to={getStoredEdition() === 'ce' ? "operations" : "dashboard"} replace />} />
-                <Route path="*" element={<Navigate to={getStoredEdition() === 'ce' ? "operations" : "dashboard"} replace />} />
+                <Route index element={<Navigate to="dashboard" replace />} />
+                <Route path="*" element={<Navigate to="dashboard" replace />} />
               </Routes>
             </PlatformLayout>
           </AdminGuard>
         } />
 
-        {/* App Launcher */}
-        <Route path="/apps" element={
-          <AppGuard currentUser={currentUser}>
-            <AppLauncherPage currentUser={currentUser} currentRole={currentRole} />
-          </AppGuard>
-        } />
-
-        {/* Individual App runtime */}
-        <Route path="/apps/:appId" element={
-          <AppGuard currentUser={currentUser}>
-            <AppLayout currentUser={currentUser} onSignOut={onSignOut}>
-              <div style={{ padding: 24 }}>
-                <Title level={3}>Welcome</Title>
-                <Text type="secondary">Select a page from the sidebar to get started.</Text>
-              </div>
-            </AppLayout>
-          </AppGuard>
-        } />
-
-        <Route path="/apps/:appId/:menuPath" element={
-          <AppGuard currentUser={currentUser}>
-            <AppLayout currentUser={currentUser} onSignOut={onSignOut}>
-              <SchemaPage />
-            </AppLayout>
-          </AppGuard>
-        } />
-
         {/* Default redirect */}
         <Route path="/" element={
           currentUser
-            ? <Navigate to={currentRole === 'root' || currentRole === 'admin' || currentRole === 'developer' ? (getStoredEdition() === 'ce' ? '/admin/operations' : '/admin/dashboard') : '/apps'} replace />
+            ? <Navigate to="/admin/dashboard" replace />
             : <Navigate to="/login" replace />
         } />
         <Route path="*" element={<Navigate to="/" replace />} />

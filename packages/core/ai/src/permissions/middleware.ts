@@ -1,14 +1,19 @@
 import type { Context, Next } from 'koa';
 import { AIPermissionManager } from './ai-permission-manager';
 import { EnterprisePermissionPipeline } from './permission-pipeline';
-import { checkProtectedAsset } from './protected-assets';
-import { PreflightGuardEngine } from './preflight-guard';
+import type { PreflightCheckContext } from './preflight-guard';
 
+/**
+ * Koa middleware enforcing the 5-tier EnterprisePermissionPipeline,
+ * per-user daily limits, and collection/field-level AI data scope.
+ */
 export function aiPermissionMiddleware(
   permissionManager: AIPermissionManager,
   pipeline?: EnterprisePermissionPipeline,
 ) {
-  const activePipeline = pipeline || new EnterprisePermissionPipeline({ mode: 'default' });
+  // Default to acceptSafe when no explicit pipeline is injected so read-only
+  // requests pass cleanly while mutations still escalate for approval.
+  const activePipeline = pipeline || new EnterprisePermissionPipeline({ mode: 'acceptSafe' });
 
   return async (ctx: Context & { state: any; action: any; request: any }, next: Next) => {
     // Only apply to AI-related routes
@@ -28,59 +33,56 @@ export function aiPermissionMiddleware(
       return;
     }
 
-    // Hard Deny: Check Protected Assets on target collection / payload
+    // 5-tier Enterprise Permission Pipeline evaluation
     const body = ctx.request?.body || {};
     const targetCollection = ctx.action?.params?.collection || body.collection || body.targetCollection;
-    const proposedAction = body.actionName || ctx.action?.name || (ctx.method === 'POST' ? 'execute' : 'read');
+    const queryStr = typeof body.query === 'string' ? body.query.trim() : '';
+    const isMutatingSql = /^\s*(insert|update|delete|drop|alter|truncate|create|grant|revoke)\b/i.test(queryStr);
+    const proposedAction =
+      body.actionName ||
+      ctx.action?.name ||
+      (ctx.method === 'POST' || body.command || body.code || isMutatingSql ? 'execute' : 'read');
 
-    const protectedCheck = checkProtectedAsset({
-      collection: targetCollection,
-      fields: body.fields || (body.data ? Object.keys(body.data) : undefined),
-      operation: proposedAction,
-      path: body.path || body.filePath,
-    });
+    const evalContext: PreflightCheckContext = {
+      actionName: proposedAction,
+      toolType: body.query ? 'sql' : 'api',
+      queryOrCommand: body.query || body.command || body.code,
+      targetCollection,
+      targetPath: body.path || body.filePath,
+      payload: body.data || body.payload,
+    };
+    if (Array.isArray(body.fields)) {
+      evalContext.targetFields = body.fields;
+    }
 
-    if (protectedCheck && protectedCheck.isBlocked) {
+    const evaluation = activePipeline.evaluate(evalContext);
+
+    if (evaluation.decision === 'deny') {
       ctx.status = 403;
       ctx.body = {
         errors: [
           {
-            message: protectedCheck.reason,
-            code: 'PROTECTED_ASSET_DENY',
-            target: protectedCheck.target,
-            category: protectedCheck.category,
-            severity: protectedCheck.severity,
+            message: evaluation.rationale,
+            code: 'PERMISSION_DENIED',
+            auditSignature: evaluation.auditSignature,
           },
         ],
+        evaluation,
       };
       return;
     }
 
-    // Pre-flight AST & Structural Guard for incoming queries or code
-    if (body.query || body.command || body.code) {
-      const preflight = PreflightGuardEngine.inspect({
-        actionName: proposedAction,
-        toolType: body.query ? 'sql' : 'bash',
-        queryOrCommand: body.query || body.command || body.code,
-        targetCollection,
-        payload: body.data || body.payload,
-      });
-
-      if (!preflight.passed && preflight.riskScore >= 90) {
-        ctx.status = 403;
-        ctx.body = {
-          errors: [
-            {
-              message: `[Preflight Guard] 操作被拒绝: ${preflight.explanation}`,
-              code: 'PREFLIGHT_DENY',
-              violations: preflight.violations,
-              riskScore: preflight.riskScore,
-            },
-          ],
-        };
-        return;
-      }
+    if (evaluation.decision === 'ask') {
+      ctx.status = 202;
+      ctx.body = {
+        status: 'pending_approval',
+        message: evaluation.rationale,
+        evaluation,
+      };
+      return;
     }
+
+    ctx.state.permissionEvaluation = evaluation;
 
 
     // Check daily limit

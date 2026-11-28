@@ -1,752 +1,1724 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  Row, Col, Typography, Tag, Button, Space, message,
-  Drawer, Input, Card, Divider, Avatar, Spin,
+  Row,
+  Col,
+  Typography,
+  Tag,
+  Button,
+  Space,
+  Card,
+  Slider,
+  Tabs,
+  Empty,
+  Modal,
+  Form,
+  Input,
+  Select,
+  Alert,
+  Spin,
+  Tooltip,
+  Badge,
+  Divider,
+  message,
 } from 'antd';
 import {
-  ThunderboltOutlined, CheckCircleOutlined, ExclamationCircleOutlined,
-  SafetyCertificateOutlined, SlidersOutlined, NodeIndexOutlined,
-  FundOutlined, DatabaseOutlined, RobotOutlined, SendOutlined,
-  QuestionCircleOutlined, MessageOutlined,
-  CloseOutlined, ReloadOutlined, BulbOutlined,
-  ExperimentOutlined, ApiOutlined, PartitionOutlined,
-  SyncOutlined,
+  ThunderboltOutlined,
+  CheckCircleOutlined,
+  SafetyCertificateOutlined,
+  SlidersOutlined,
+  ReloadOutlined,
+  PlusOutlined,
+  LockOutlined,
+  EyeOutlined,
+  SendOutlined,
+  CopyOutlined,
+  MessageOutlined,
+  AuditOutlined,
+  ExclamationCircleOutlined,
+  RobotOutlined,
+  CloudSyncOutlined,
 } from '@ant-design/icons';
-import {
-  A2UIComponentNode,
-  synthesizeA2UITreeFromAIEngine,
-  PerceptionCockpitState,
-  ContextualKnowledgeElement,
-  autonomousPerceptionEngine,
-} from '@openarp/shared';
 import { useTheme } from '@openarp/client';
-import { A2UIRenderer } from '../components/A2UIRenderer';
+import {
+  DecisionBrief,
+  DecisionOption,
+  PersonaRole,
+  PERSONA_CHANGE_EVENT,
+  getActivePersona,
+  fetchDecisions,
+  createDecision,
+  approveDecision,
+} from '../services/fusionApi';
 
 const { Title, Text, Paragraph } = Typography;
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
+const { TextArea } = Input;
 
-type ScenarioType = 'COPPER_SURGE' | 'SUPPLIER_DELAY' | 'STOCK_RUNOUT';
+const EMPLOYEE_FILTERS: Array<{ key: string; label: string }> = [
+  { key: 'all', label: '全部' },
+  { key: '订单毛利风控官', label: '订单毛利风控官' },
+  { key: 'PMC 参谋', label: 'PMC 参谋' },
+  { key: 'MCP 网关管家', label: 'MCP 网关管家' },
+];
+
+const PERSONA_LABELS: Record<PersonaRole, { label: string; color: string }> = {
+  cfo: { label: 'CFO (全量财务透视)', color: 'green' },
+  sales: { label: '华东销售 (成本底线脱敏)', color: 'blue' },
+  mcp: { label: 'WorkBuddy MCP (外部网关受限)', color: 'purple' },
+};
+
+function formatCurrencyCny(val?: number | null): string {
+  if (typeof val !== 'number' || Number.isNaN(val)) return '--';
+  const sign = val > 0 ? '+' : '';
+  return `${sign}¥${val.toLocaleString()}`;
+}
+
+function getSeverityColor(severity?: string): string {
+  const s = (severity || '').toUpperCase();
+  if (s === 'CRITICAL') return 'red';
+  if (s === 'HIGH') return 'volcano';
+  if (s === 'MEDIUM') return 'orange';
+  return 'blue';
+}
+
+function getGuardrailStatusBadge(status?: string): {
+  color: string;
+  text: string;
+} {
+  const s = (status || '').toLowerCase();
+  if (s === 'pass' || s === 'passed' || s === 'ok') {
+    return { color: 'success', text: '通过' };
+  }
+  if (s === 'warn' || s === 'warning') {
+    return { color: 'warning', text: '预警' };
+  }
+  if (s === 'block' || s === 'blocked' || s === 'deny' || s === 'denied') {
+    return { color: 'error', text: '拦截' };
+  }
+  if (s === 'masked' || s === 'redacted') {
+    return { color: 'purple', text: 'ABAC 脱敏' };
+  }
+  return { color: 'default', text: status || '未知' };
+}
 
 export function ExecutiveCockpitPage() {
-  const navigate = useNavigate();
   const { isDark } = useTheme();
 
-  // ─── Scenario Sandbox & AI Perception Engine State ─────────────────────────
-  const [currentScenario, setCurrentScenario] = useState<ScenarioType>('COPPER_SURGE');
-  const [selectedPath, setSelectedPath] = useState<string>('pathA');
-  const [copperHikeRate, setCopperHikeRate] = useState<number>(50);
-  const [approvalStatus, setApprovalStatus] = useState<'pending' | 'approved' | 'rejected'>('pending');
-  const [isApproving, setIsApproving] = useState(false);
-  const [isA2UIStreaming, setIsA2UIStreaming] = useState(false);
+  const tokens = useMemo(
+    () => ({
+      bg: isDark ? '#111113' : '#fbfbfb',
+      surface: isDark ? '#19191c' : '#ffffff',
+      surfaceSecondary: isDark ? '#151518' : '#f7f7f8',
+      border: isDark ? '#27272a' : '#e4e4e7',
+      borderSubtle: isDark ? '#222225' : '#f1f1f4',
+      primary: isDark ? '#3b82f6' : '#2563eb',
+      textPrimary: isDark ? '#f4f4f5' : '#18181b',
+      textSecondary: isDark ? '#9ca3af' : '#71717a',
+      textTertiary: isDark ? '#71717a' : '#a1a1aa',
+    }),
+    [isDark],
+  );
 
-  // 1. Obtain pure objective results from AI engine deduction (100% engine-driven, zero static hardcoding)
-  const engineCockpitState = useMemo<PerceptionCockpitState>(() => {
-    return autonomousPerceptionEngine.injectSimulatedScenario(currentScenario);
-  }, [currentScenario]);
+  // Active ABAC persona synced with top header
+  const [activePersona, setActivePersonaState] = useState<PersonaRole>(() =>
+    getActivePersona(),
+  );
 
-  // 2. Synthesize AI deduction outputs into standard A2UI syntax tree (Dynamic Generative UI Runtime)
-  const a2uiRootNode = useMemo<A2UIComponentNode>(() => {
-    return synthesizeA2UITreeFromAIEngine(engineCockpitState, {
-      selectedAlternativeKey: selectedPath,
-      sensitivityValue: copperHikeRate,
-      approvalStatus,
-    });
-  }, [engineCockpitState, selectedPath, copperHikeRate, approvalStatus]);
+  // Left queue state
+  const [employeeFilter, setEmployeeFilter] = useState<string>('all');
+  const [decisions, setDecisions] = useState<DecisionBrief[]>([]);
+  const [totalSavedCny, setTotalSavedCny] = useState<number>(0);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // ─── In-Context Floating AI Assistant State ────────────────────────────────
-  const [isInspectorOpen, setIsInspectorOpen] = useState(false);
-  const [activeContextKey, setActiveContextKey] = useState<string>('pathA');
-  const [chatMessages, setChatMessages] = useState<Array<{ role: 'ai' | 'user'; text: string; time: string }>>([]);
-  const [inputQuestion, setInputQuestion] = useState('');
-  const [isThinking, setIsThinking] = useState(false);
-  const chatScrollRef = useRef<HTMLDivElement>(null);
+  // Right workbench selection & human-in-the-loop controls
+  const [selectedDecisionId, setSelectedDecisionId] = useState<string | null>(
+    null,
+  );
+  const [selectedOptionId, setSelectedOptionId] = useState<string>('');
+  const [sliderValue, setSliderValue] = useState<number>(50);
+  const [approving, setApproving] = useState<boolean>(false);
+  const [imChannel, setImChannel] = useState<'feishu' | 'wecom'>('feishu');
 
-  // Dynamically obtain companion knowledge context from AI engine state (Zero Static Dictionaries)
-  const activeElementInfo = useMemo<ContextualKnowledgeElement>(() => {
-    const kMap = engineCockpitState.contextualKnowledge || {};
-    if (kMap[activeContextKey]) return kMap[activeContextKey];
-    if (kMap[engineCockpitState.activeAnomaly.anomalyId]) return kMap[engineCockpitState.activeAnomaly.anomalyId];
-    return kMap.pathA || {
-      key: activeContextKey,
-      elementName: engineCockpitState.activeAnomaly.title,
-      category: 'AI Engine Cognitive Decision',
-      summary: engineCockpitState.activeAnomaly.description,
-      agentLogic: `Inference executed based on AI perception engine rule [${engineCockpitState.activeAnomaly.ruleCode}].`,
-      dataPoints: [
-        { label: 'Inference Operator', value: engineCockpitState.activeAnomaly.ruleCode },
-        { label: 'Inference Confidence', value: `${(engineCockpitState.activeAnomaly.confidence * 100).toFixed(1)}%` },
-        { label: 'Estimated Risk Exposure', value: `¥${engineCockpitState.activeAnomaly.estimatedGrossLoss.toLocaleString()}` },
-        { label: 'Impacted Batches', value: `${engineCockpitState.activeAnomaly.affectedBatches} Batches` },
-      ],
-      suggestedQuestions: [
-        'What is the underlying basis for this deduction?',
-        'Are there execution or compliance risks in the recommended plan?',
-      ],
-      mockAnswers: {},
-    };
-  }, [engineCockpitState, activeContextKey]);
+  // Create simulation modal state
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createForm] = Form.useForm();
 
-  // Open companion AI inspector
-  const handleOpenInspector = (contextKey: string) => {
-    setActiveContextKey(contextKey);
-    setIsInspectorOpen(true);
+  const loadDecisions = useCallback(
+    async (roleFilter: string, preferSelectId?: string) => {
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const res = await fetchDecisions(
+          roleFilter === 'all' ? undefined : roleFilter,
+        );
+        const sorted = [...(res.data || [])].sort(
+          (a, b) =>
+            (Number(b.riskExposureCny) || 0) - (Number(a.riskExposureCny) || 0),
+        );
+        setDecisions(sorted);
+        setTotalSavedCny(Number(res.meta?.totalSavedCny) || 0);
 
-    const info = (engineCockpitState.contextualKnowledge && engineCockpitState.contextualKnowledge[contextKey]) || activeElementInfo;
-
-    setChatMessages([
-      {
-        role: 'ai',
-        text: `Hello! I am OpenARP's Decision In-Context Copilot. You are inspecting [${info.elementName}] synthesized by the AI engine.\n\n${info.agentLogic}\n\nWhat business details would you like to explore regarding this element?`,
-        time: 'Just now',
-      },
-    ]);
-  };
-
-  // Send companion inquiry
-  const handleSendMessage = async (queryText?: string) => {
-    const textToSend = (queryText || inputQuestion).trim();
-    if (!textToSend) return;
-
-    const userMsg = { role: 'user' as const, text: textToSend, time: 'Just now' };
-    setChatMessages((prev) => [...prev, userMsg]);
-    setInputQuestion('');
-    setIsThinking(true);
-
-    let answer = '';
-    try {
-      const token = localStorage.getItem('openarp_token');
-      const prompt = `You are OpenARP's Decision In-Context Copilot Agent. Currently inspecting business element: [${activeElementInfo.elementName}] (${activeElementInfo.category}).\nContext: ${activeElementInfo.summary}\nBasis: ${activeElementInfo.agentLogic}\nRisk Exposure: ¥${engineCockpitState.activeAnomaly.estimatedGrossLoss.toLocaleString()}\nUser follow-up question: "${textToSend}"\nPlease provide a rigorous, professional analysis and decision recommendation combining deterministic execution rails and business metrics.`;
-
-      const res = await fetch(`${API_BASE}/api/ai/chat`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          messages: [{ role: 'user', content: prompt }],
-          mode: 'chat',
-        }),
-      });
-
-      if (res.ok) {
-        const json = await res.json();
-        answer = json?.data?.content || json?.data?.reply || '';
+        setSelectedDecisionId((prevId) => {
+          const targetId = preferSelectId || prevId;
+          if (targetId && sorted.some((d) => d.id === targetId)) {
+            return targetId;
+          }
+          return sorted[0]?.id || null;
+        });
+      } catch (err: any) {
+        setLoadError(err?.message || '无法从后端获取决策简报流');
+        setDecisions([]);
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      console.warn('[Cockpit Assistant] Backend chat error, using fallback logic:', err);
-    }
-
-    if (!answer) {
-      answer = `Regarding your inquiry "${textToSend}" on [${activeElementInfo.elementName}]:\n\nAI Engine deduction on the active anomaly (${engineCockpitState.activeAnomaly.title}) indicates: Total loss exposure is approximately ¥${engineCockpitState.activeAnomaly.estimatedGrossLoss.toLocaleString()}, and recommended plan [${engineCockpitState.alternatives[0]?.title || 'Execution Plan'}] achieves a Pareto-optimal balance between SLA preservation and working capital occupancy (confidence ${(engineCockpitState.activeAnomaly.confidence * 100).toFixed(1)}%).\n\nAll deterministic safety execution rail validations have passed; execution can be safely authorized.`;
-    }
-
-    setIsThinking(false);
-    setChatMessages((prev) => [
-      ...prev,
-      {
-        role: 'ai',
-        text: answer,
-        time: 'Just now',
-      },
-    ]);
-  };
+    },
+    [],
+  );
 
   useEffect(() => {
-    if (chatScrollRef.current) {
-      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    loadDecisions(employeeFilter);
+  }, [employeeFilter, loadDecisions]);
+
+  // Listen for global ABAC persona switches from PlatformLayout
+  useEffect(() => {
+    const handlePersonaChange = (e: Event) => {
+      const custom = e as CustomEvent<{ persona?: PersonaRole }>;
+      setActivePersonaState(custom?.detail?.persona || getActivePersona());
+      loadDecisions(employeeFilter);
+    };
+    window.addEventListener(PERSONA_CHANGE_EVENT, handlePersonaChange);
+    return () =>
+      window.removeEventListener(PERSONA_CHANGE_EVENT, handlePersonaChange);
+  }, [employeeFilter, loadDecisions]);
+
+  const selectedDecision = useMemo(() => {
+    if (!selectedDecisionId) return decisions[0] || null;
+    return decisions.find((d) => d.id === selectedDecisionId) || decisions[0] || null;
+  }, [decisions, selectedDecisionId]);
+
+  // Sync default option & slider when active decision changes
+  useEffect(() => {
+    if (!selectedDecision) {
+      setSelectedOptionId('');
+      return;
     }
-  }, [chatMessages, isThinking]);
+    const preferredOption =
+      selectedDecision.approvalReceipt?.selectedOptionId ||
+      selectedDecision.selectedOptionId ||
+      selectedDecision.options?.find((o) => o.recommended)?.id ||
+      selectedDecision.options?.[0]?.id ||
+      '';
+    setSelectedOptionId(preferredOption);
 
-  // Deterministic execution rail authorization
-  const handleApproveAction = async () => {
-    setIsApproving(true);
-    const recAlt = engineCockpitState.alternatives.find((a) => a.key === selectedPath) || engineCockpitState.alternatives[0];
-    const txHash = '0x' + Math.random().toString(16).slice(2) + Math.random().toString(16).slice(2);
+    const defaultSlider =
+      selectedDecision.approvalReceipt?.sliderValue ??
+      selectedDecision.sliderConfig?.defaultValue ??
+      50;
+    setSliderValue(Number(defaultSlider));
+  }, [selectedDecision]);
 
+  const selectedOption = useMemo<DecisionOption | null>(() => {
+    if (!selectedDecision?.options?.length) return null;
+    return (
+      selectedDecision.options.find((o) => o.id === selectedOptionId) ||
+      selectedDecision.options[0]
+    );
+  }, [selectedDecision, selectedOptionId]);
+
+  const handleCreateDecision = async (values: {
+    employeeRole: string;
+    scenarioPrompt: string;
+  }) => {
+    setCreating(true);
     try {
-      const token = localStorage.getItem('openarp_token');
-      await fetch(`${API_BASE}/api/auditLogs`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          resource: 'executive_cockpit',
-          action: 'approve_decision_plan',
-          collectionName: 'perception_anomalies',
-          recordId: engineCockpitState.activeAnomaly.anomalyId,
-          changes: {
-            anomalyTitle: engineCockpitState.activeAnomaly.title,
-            planKey: selectedPath,
-            planTitle: recAlt.title,
-            expectedMarginPreserved: recAlt.expectedMarginPreserved,
-            txHash,
-          },
-        }),
+      const res = await createDecision({
+        employeeRole: values.employeeRole,
+        scenarioPrompt: values.scenarioPrompt.trim(),
       });
-    } catch (err) {
-      console.warn('[Cockpit] Failed to write audit log:', err);
+      const createdId = res?.data?.id;
+      message.success('AI 决策推演已完成并写入简报流');
+      setIsCreateModalOpen(false);
+      createForm.resetFields();
+      await loadDecisions(employeeFilter, createdId);
+    } catch (err: any) {
+      message.error(err?.message || '发起 AI 决策推演失败');
+    } finally {
+      setCreating(false);
     }
-
-    setIsApproving(false);
-    setApprovalStatus('approved');
-    message.success(`✓ Deterministic transaction executed! Authorized [${recAlt.title}], audit proof Hash (${txHash.slice(0, 14)}...) written.`);
   };
 
-  // Switch perception sandbox scenario
-  const handleSwitchScenario = (scenario: ScenarioType) => {
-    setIsA2UIStreaming(true);
-    setCurrentScenario(scenario);
-    setSelectedPath('pathA');
-    setApprovalStatus('pending');
+  const handleApprove = async (channel: 'web' | 'feishu' | 'wecom') => {
+    if (!selectedDecision || !selectedOption) {
+      message.warning('请先选择一个执行方案');
+      return;
+    }
+    setApproving(true);
+    try {
+      const res = await approveDecision(selectedDecision.id, {
+        selectedOptionId: selectedOption.id,
+        sliderValue,
+        channel,
+      });
+      const receipt = res.data;
 
-    setTimeout(() => {
-      setIsA2UIStreaming(false);
-    }, 280);
+      setDecisions((prev) =>
+        prev.map((item) => {
+          if (item.id !== selectedDecision.id) return item;
+          if (receipt.decision) return receipt.decision;
+          return {
+            ...item,
+            status: receipt.status || 'approved',
+            selectedOptionId: selectedOption.id,
+            provenanceHash: receipt.provenanceHash,
+            outboxId: receipt.outboxId,
+            approvalReceipt: {
+              provenanceHash: receipt.provenanceHash,
+              outboxId: receipt.outboxId,
+              outboxStatus: receipt.outboxStatus,
+              approvedAt: receipt.approvedAt || new Date().toISOString(),
+              channel: receipt.channel || channel,
+              selectedOptionId: selectedOption.id,
+              sliderValue,
+            },
+          };
+        }),
+      );
+
+      message.success(
+        `已签发执行凭证 (${channel.toUpperCase()}) · Hash: ${
+          receipt.provenanceHash ? `${receipt.provenanceHash.slice(0, 14)}...` : '已生成'
+        }`,
+      );
+      // Reload to sync server totalSavedCny and latest state
+      loadDecisions(employeeFilter, selectedDecision.id);
+    } catch (err: any) {
+      message.error(err?.message || '批准与凭证签发失败');
+    } finally {
+      setApproving(false);
+    }
   };
+
+  const handleCopyText = (text: string, label: string) => {
+    if (!text) return;
+    navigator.clipboard?.writeText(text);
+    message.success(`已复制 ${label}`);
+  };
+
+  // Extract real receipt & ABAC fields from selectedDecision
+  const activeProvenanceHash =
+    selectedDecision?.approvalReceipt?.provenanceHash ||
+    selectedDecision?.provenanceHash ||
+    '';
+  const activeOutboxId =
+    selectedDecision?.approvalReceipt?.outboxId ||
+    selectedDecision?.outboxId ||
+    '';
+  const activeOutboxStatus =
+    selectedDecision?.approvalReceipt?.outboxStatus ||
+    (activeOutboxId ? 'DISPATCHED' : '');
+  const isApproved =
+    selectedDecision?.status === 'approved' || Boolean(activeProvenanceHash);
+
+  const sliderMin = selectedDecision?.sliderConfig?.min ?? 0;
+  const sliderMax = selectedDecision?.sliderConfig?.max ?? 100;
+  const sliderStep = selectedDecision?.sliderConfig?.step ?? 1;
+  const sliderUnit = selectedDecision?.sliderConfig?.unit ?? '%';
+  const sliderLabel =
+    selectedDecision?.sliderConfig?.label || '人机协同参数微调';
+
+  const personaBadge = PERSONA_LABELS[activePersona];
 
   return (
-    <div
-      style={{
-        minHeight: '100%',
-        color: 'var(--openarp-text-primary)',
-        fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-      }}
-    >
-      {/* ─── Cockpit Page Header with Zero-Config Perception & Sandbox Bar ── */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
+    <div style={{ minHeight: '100%' }}>
+      {/* ─── Top Action Stream Header ────────────────────────────────────── */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 12,
+          marginBottom: 16,
+        }}
+      >
         <div>
-          <Space align="center" size={8}>
-            <Title level={3} style={{ color: 'var(--openarp-text-primary)', margin: '2px 0 0', fontWeight: 700, letterSpacing: '-0.02em' }}>
-              Autonomous Decision Cockpit
-            </Title>
-            <Tag
-              onClick={() => handleOpenInspector('perception_mode')}
-              icon={<ApiOutlined />}
+          <Space align="center" size={10} wrap>
+            <Title
+              level={4}
               style={{
-                borderRadius: 6,
-                cursor: 'pointer',
-                fontWeight: 600,
-                fontSize: 11,
-                padding: '2px 8px',
-                border: isDark ? '1px solid rgba(56, 189, 248, 0.4)' : '1px solid #bfdbfe',
-                background: isDark ? 'rgba(56, 189, 248, 0.12)' : '#eff6ff',
-                color: isDark ? '#38bdf8' : '#2563eb',
+                margin: 0,
+                fontWeight: 700,
+                color: tokens.textPrimary,
+                letterSpacing: '-0.02em',
               }}
             >
-              Zero-Config · Intrinsic Autonomous Perception (No External API Required) ✨
+              ⚡ 决策简报流 (Fusion Action Stream)
+            </Title>
+            <Tag
+              color={personaBadge.color}
+              icon={<SafetyCertificateOutlined />}
+              style={{ margin: 0, fontSize: 11 }}
+            >
+              当前 ABAC 视角: {personaBadge.label}
             </Tag>
           </Space>
-          <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 13, marginTop: 4, display: 'block' }}>
-            All decision recommendations and UI components are AI engine runtime outputs. Click any business element to summon the in-context AI for causal tracing.
+          <Text
+            style={{
+              display: 'block',
+              fontSize: 12.5,
+              color: tokens.textSecondary,
+              marginTop: 4,
+            }}
+          >
+            由数字员工实时感知异常并生成 3-选-1 损益方案，经过 5 级护栏与 ABAC 脱敏校验后签发 RFC 8785 不可篡改执行凭证。
           </Text>
         </div>
 
         <Space size={8} wrap>
-          {/* Scenario Sandbox Injector Buttons */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              background: 'var(--openarp-surface)',
-              padding: '3px 6px',
-              borderRadius: 8,
-              border: '1px solid var(--openarp-border)',
-              gap: 4,
-            }}
-          >
-            <span style={{ fontSize: 11, color: 'var(--openarp-text-secondary)', padding: '0 4px', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <ExperimentOutlined style={{ color: '#8b5cf6' }} /> Perception Sandbox:
-            </span>
-            <Button
-              size="small"
-              type={currentScenario === 'COPPER_SURGE' ? 'primary' : 'text'}
-              onClick={() => handleSwitchScenario('COPPER_SURGE')}
-              style={{
-                fontSize: 11,
-                borderRadius: 6,
-                fontWeight: currentScenario === 'COPPER_SURGE' ? 700 : 500,
-                color: currentScenario === 'COPPER_SURGE' ? '#ffffff' : 'var(--openarp-text-secondary)',
-                background: currentScenario === 'COPPER_SURGE' ? '#6366f1' : 'transparent',
-              }}
-            >
-              Raw Material Surge
-            </Button>
-            <Button
-              size="small"
-              type={currentScenario === 'SUPPLIER_DELAY' ? 'primary' : 'text'}
-              onClick={() => handleSwitchScenario('SUPPLIER_DELAY')}
-              style={{
-                fontSize: 11,
-                borderRadius: 6,
-                fontWeight: currentScenario === 'SUPPLIER_DELAY' ? 700 : 500,
-                color: currentScenario === 'SUPPLIER_DELAY' ? '#ffffff' : 'var(--openarp-text-secondary)',
-                background: currentScenario === 'SUPPLIER_DELAY' ? '#f59e0b' : 'transparent',
-              }}
-            >
-              Supplier Delay
-            </Button>
-            <Button
-              size="small"
-              type={currentScenario === 'STOCK_RUNOUT' ? 'primary' : 'text'}
-              onClick={() => handleSwitchScenario('STOCK_RUNOUT')}
-              style={{
-                fontSize: 11,
-                borderRadius: 6,
-                fontWeight: currentScenario === 'STOCK_RUNOUT' ? 700 : 500,
-                color: currentScenario === 'STOCK_RUNOUT' ? '#ffffff' : 'var(--openarp-text-secondary)',
-                background: currentScenario === 'STOCK_RUNOUT' ? '#ef4444' : 'transparent',
-              }}
-            >
-              Safety Stock Out
-            </Button>
-          </div>
-
           <Button
-            icon={<DatabaseOutlined />}
-            onClick={() => navigate('/admin/mesh')}
-            style={{
-              background: 'var(--openarp-surface)',
-              borderColor: 'var(--openarp-border)',
-              color: 'var(--openarp-text-primary)',
-              borderRadius: 6,
-              fontWeight: 500,
-              fontSize: 12,
-            }}
+            icon={<ReloadOutlined spin={loading} />}
+            onClick={() => loadDecisions(employeeFilter)}
+            disabled={loading}
           >
-            Domain Mesh ➔
+            刷新简报
+          </Button>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => setIsCreateModalOpen(true)}
+          >
+            发起 AI 决策推演
           </Button>
         </Space>
       </div>
 
-      {/* ─── Main Grid: Dynamic A2UI Component Substrate + Intelligence Trace ── */}
-      <Row gutter={[20, 20]}>
-        {/* Left Column: Dynamic A2UI Generative UI Runtime Renderer */}
-        <Col xs={24} lg={16}>
-          <div style={{ position: "relative" }}>
-            {isA2UIStreaming && (
-              <div
-                style={{
-                  position: "absolute",
-                  top: 14,
-                  right: 20,
-                  zIndex: 10,
-                  background: isDark ? "rgba(99, 102, 241, 0.25)" : "#eef2ff",
-                  border: "1px solid #6366f1",
-                  borderRadius: 16,
-                  padding: "3px 12px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  fontSize: 11,
-                  color: "#6366f1",
-                }}
-              >
-                <SyncOutlined spin />
-                <span>Pi Token Stream · A2UI Streaming Assembly</span>
-              </div>
-            )}
-            <A2UIRenderer
-              node={a2uiRootNode}
-              onElementClick={handleOpenInspector}
-              onSliderChange={(v) => setCopperHikeRate(v)}
-              onAlternativeSelect={(k) => setSelectedPath(k)}
-              onApprove={handleApproveAction}
-              isApproving={isApproving}
-            />
-          </div>
-        </Col>
+      {loadError && (
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="决策简报流加载失败"
+          description={loadError}
+          action={
+            <Button
+              size="small"
+              onClick={() => loadDecisions(employeeFilter)}
+            >
+              重试
+            </Button>
+          }
+        />
+      )}
 
-        {/* Right Column: Dynamic Intelligence Trace Driven by AI Engine State */}
-        <Col xs={24} lg={8}>
-          <div
+      {/* ─── Main Split Workspace: Left Queue + Right Immersive Workbench ─── */}
+      <Row gutter={[16, 16]} align="stretch">
+        {/* Left Queue */}
+        <Col xs={24} lg={8} xl={7}>
+          <Card
+            styles={{
+              body: {
+                padding: 14,
+                display: 'flex',
+                flexDirection: 'column',
+                height: '100%',
+                minHeight: 620,
+              },
+            }}
             style={{
-              background: 'var(--openarp-surface)',
-              border: '1px solid var(--openarp-border)',
-              borderRadius: 12,
-              padding: '22px 24px',
-              boxShadow: isDark ? '0 12px 36px rgba(0,0,0,0.5)' : '0 1px 3px rgba(0,0,0,0.05)',
+              background: tokens.surface,
+              border: `1px solid ${tokens.border}`,
+              borderRadius: 10,
               height: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              transition: 'background-color 0.2s ease, border-color 0.2s ease',
             }}
           >
-            {/* Header */}
-            <div
-              onClick={() => handleOpenInspector('intelligence_trace')}
-              style={{ marginBottom: 14, cursor: 'pointer' }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--openarp-text-primary)', letterSpacing: '-0.01em' }}>
-                  Reasoning Trace & Situation Awareness
-                </div>
-                <Tag color="cyan" style={{ fontSize: 10, margin: 0, borderRadius: 6 }}>✨ Ask AI</Tag>
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--openarp-text-secondary)', marginTop: 2 }}>
-                AI Perception Engine real-time evaluation · Completed in {engineCockpitState.telemetryStatus.lastEvaluationDurationMs} ms
-              </div>
-            </div>
-
-            {/* Active Anomaly Status Badge */}
-            <div
-              onClick={() => handleOpenInspector(engineCockpitState.activeAnomaly.anomalyId)}
-              style={{
-                background: 'var(--openarp-surface-secondary)',
-                borderRadius: 8,
-                padding: '10px 14px',
-                marginBottom: 16,
-                border: '1px solid var(--openarp-border-subtle)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                cursor: 'pointer',
-              }}
-            >
-              <span style={{ fontSize: 12, color: 'var(--openarp-text-primary)', fontWeight: 600 }}>
-                {engineCockpitState.activeAnomaly.title}
-              </span>
-              <Tag
-                color={engineCockpitState.activeAnomaly.severity === 'CRITICAL' ? 'red' : 'orange'}
-                style={{ borderRadius: 6, fontSize: 10, margin: 0 }}
-              >
-                {engineCockpitState.activeAnomaly.severity}
-              </Tag>
-            </div>
-
-            {/* Dynamic AI Reasoning Trace Timeline */}
-            <div
-              onClick={() => handleOpenInspector('intelligence_trace')}
-              style={{ marginBottom: 18, cursor: 'pointer' }}
-            >
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--openarp-text-primary)', marginBottom: 8, display: 'flex', justifyContent: 'space-between' }}>
-                <span>AI Full-Chain Causal Trajectory</span>
-                <span style={{ fontSize: 10, color: 'var(--openarp-primary)' }}>5-Step Cognitive Loop</span>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {(engineCockpitState.reasoningTrace || []).map((step, idx) => (
-                  <div
-                    key={idx}
-                    style={{
-                      background: 'var(--openarp-surface-secondary)',
-                      border: '1px solid var(--openarp-border-subtle)',
-                      borderRadius: 6,
-                      padding: '8px 12px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: '50%',
-                        background: step.status === 'warning' ? '#f59e0b' : 'var(--openarp-primary)',
-                        flexShrink: 0,
-                      }}
-                    />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--openarp-text-primary)' }}>
-                        {step.phaseName}
-                      </div>
-                      <div style={{ fontSize: 10, color: 'var(--openarp-text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {step.detail}
-                      </div>
-                    </div>
-                    <span style={{ fontSize: 9, color: 'var(--openarp-text-tertiary)', flexShrink: 0 }}>{step.timestamp}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Compliance Badge */}
-            <div
-              onClick={() => handleOpenInspector('intelligence_trace')}
-              style={{
-                background: isDark ? 'rgba(16, 185, 129, 0.08)' : '#f0fdf4',
-                border: isDark ? '1px solid rgba(16, 185, 129, 0.25)' : '1px solid #bbf7d0',
-                borderRadius: 8,
-                padding: '12px 14px',
-                marginBottom: 18,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                cursor: 'pointer',
-              }}
-            >
-              <SafetyCertificateOutlined style={{ color: '#10b981', fontSize: 20 }} />
-              <div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--openarp-text-primary)' }}>
-                  Deterministic Safety Execution Rail Passed
-                </div>
-                <div style={{ fontSize: 10, color: '#10b981' }}>
-                  Rule [{engineCockpitState.activeAnomaly.ruleCode}] · Casbin ABAC 100% Passed
-                </div>
-              </div>
-            </div>
-
-            {/* Active Data Connectors */}
-            <div
-              onClick={() => handleOpenInspector('perception_mode')}
-              style={{
-                marginTop: 'auto',
-                cursor: 'pointer',
-                background: 'var(--openarp-surface-secondary)',
-                border: '1px dashed var(--openarp-border)',
-                borderRadius: 8,
-                padding: '10px 12px',
-                transition: 'all 0.15s ease',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = 'var(--openarp-primary)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.borderColor = 'var(--openarp-border)';
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--openarp-primary)' }}>
-                  📡 Perception Data Sources ({engineCockpitState.telemetryStatus.mode})
-                </span>
-                <Tag color="cyan" style={{ fontSize: 10, margin: 0, borderRadius: 6 }}>✨ Learn More</Tag>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ background: 'var(--openarp-surface)', border: '1px solid var(--openarp-border-subtle)', padding: '6px 10px', borderRadius: 6, fontSize: 11, color: 'var(--openarp-text-primary)', display: 'flex', justifyContent: 'space-between' }}>
-                  <span>• Internal Document CDC Listener ({engineCockpitState.activeAnomaly.signal.entityType})</span>
-                  <Tag color="green" style={{ fontSize: 9, margin: 0, padding: '0 4px', lineHeight: '16px' }}>Active</Tag>
-                </div>
-                <div style={{ background: 'var(--openarp-surface)', border: '1px solid var(--openarp-border-subtle)', padding: '6px 10px', borderRadius: 6, fontSize: 11, color: 'var(--openarp-text-primary)', display: 'flex', justifyContent: 'space-between' }}>
-                  <span>• Public Financial News & Industry Benchmark Sandbox</span>
-                  <Tag color="green" style={{ fontSize: 9, margin: 0, padding: '0 4px', lineHeight: '16px' }}>Built-in</Tag>
-                </div>
-                <div style={{ background: 'var(--openarp-surface)', border: '1px solid var(--openarp-border-subtle)', padding: '6px 10px', borderRadius: 6, fontSize: 11, color: 'var(--openarp-text-secondary)', display: 'flex', justifyContent: 'space-between' }}>
-                  <span>• External Commercial Market Feeds (LME/Customs API)</span>
-                  <Tag color="default" style={{ fontSize: 9, margin: 0, padding: '0 4px', lineHeight: '16px' }}>Optional</Tag>
-                </div>
-              </div>
-            </div>
-          </div>
-        </Col>
-      </Row>
-
-      {/* ─── Floating Contextual In-Place AI Copilot Drawer ──────────────── */}
-      <Drawer
-        title={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Avatar size={28} icon={<RobotOutlined />} style={{ background: 'var(--openarp-primary)' }} />
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--openarp-text-primary)' }}>
-                In-Context Decision Copilot
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--openarp-text-secondary)' }}>
-                Focus Element: <span style={{ color: 'var(--openarp-primary)', fontWeight: 600 }}>{activeElementInfo.elementName}</span>
-              </div>
-            </div>
-          </div>
-        }
-        placement="right"
-        width={480}
-        open={isInspectorOpen}
-        onClose={() => setIsInspectorOpen(false)}
-        styles={{
-          body: {
-            background: 'var(--openarp-bg)',
-            color: 'var(--openarp-text-primary)',
-            display: 'flex',
-            flexDirection: 'column',
-            padding: '16px 20px',
-            overflow: 'hidden',
-          },
-          header: {
-            background: 'var(--openarp-surface)',
-            borderBottom: '1px solid var(--openarp-border)',
-            color: 'var(--openarp-text-primary)',
-            padding: '14px 20px',
-          },
-        }}
-      >
-        {/* Element Summary & Data Points Box */}
-        <div
-          style={{
-            background: 'var(--openarp-surface)',
-            border: '1px solid var(--openarp-border)',
-            borderRadius: 8,
-            padding: '12px 14px',
-            marginBottom: 14,
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <Tag color="cyan" style={{ fontSize: 11, borderRadius: 6, margin: 0 }}>
-              {activeElementInfo.category}
-            </Tag>
-            <span style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>AI Inference Context</span>
-          </div>
-
-          <div style={{ fontSize: 13, color: 'var(--openarp-text-primary)', fontWeight: 600, marginBottom: 8 }}>
-            {activeElementInfo.summary}
-          </div>
-
-          {activeElementInfo.dataPoints && (
-            <Row gutter={[8, 8]}>
-              {activeElementInfo.dataPoints.map((dp, i) => (
-                <Col span={12} key={i}>
-                  <div style={{ background: 'var(--openarp-surface-secondary)', border: '1px solid var(--openarp-border-subtle)', padding: '6px 8px', borderRadius: 6 }}>
-                    <div style={{ fontSize: 10, color: 'var(--openarp-text-secondary)' }}>{dp.label}</div>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--openarp-primary)', marginTop: 1 }}>{dp.value}</div>
-                  </div>
-                </Col>
-              ))}
-            </Row>
-          )}
-        </div>
-
-        {/* Quick Question Capsules (Zero-Shot Suggested Prompts) */}
-        <div style={{ marginBottom: 12 }}>
-          <div style={{ fontSize: 11, color: 'var(--openarp-text-secondary)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
-            <BulbOutlined style={{ color: '#f59e0b' }} />
-            <span>Recommended Inquiries:</span>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {activeElementInfo.suggestedQuestions.map((q, idx) => (
+            {/* Digital Employee Filter Pills */}
+            <div style={{ marginBottom: 12 }}>
               <div
-                key={idx}
-                onClick={() => handleSendMessage(q)}
                 style={{
-                  background: 'var(--openarp-surface)',
-                  border: '1px solid var(--openarp-border)',
-                  borderRadius: 6,
-                  padding: '7px 10px',
-                  fontSize: 12,
-                  color: 'var(--openarp-text-primary)',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  color: tokens.textSecondary,
+                  marginBottom: 8,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                 }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.borderColor = 'var(--openarp-primary)';
-                  e.currentTarget.style.color = 'var(--openarp-primary)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.borderColor = 'var(--openarp-border)';
-                  e.currentTarget.style.color = 'var(--openarp-text-primary)';
-                }}
               >
-                <span>{q}</span>
-                <span style={{ color: 'var(--openarp-primary)', fontSize: 11 }}>➔</span>
+                <span>数字员工筛选</span>
+                <span>{decisions.length} 条简报</span>
               </div>
-            ))}
-          </div>
-        </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {EMPLOYEE_FILTERS.map((f) => {
+                  const active = employeeFilter === f.key;
+                  return (
+                    <Tag
+                      key={f.key}
+                      onClick={() => setEmployeeFilter(f.key)}
+                      style={{
+                        margin: 0,
+                        cursor: 'pointer',
+                        padding: '3px 9px',
+                        borderRadius: 999,
+                        fontSize: 11.5,
+                        fontWeight: active ? 600 : 500,
+                        background: active
+                          ? tokens.primary
+                          : tokens.surfaceSecondary,
+                        color: active ? '#ffffff' : tokens.textSecondary,
+                        border: `1px solid ${
+                          active ? tokens.primary : tokens.border
+                        }`,
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      {f.label}
+                    </Tag>
+                  );
+                })}
+              </div>
+            </div>
 
-        <Divider style={{ margin: '8px 0 12px', borderColor: 'var(--openarp-border-subtle)' }} />
+            <Divider
+              style={{ margin: '8px 0 12px', borderColor: tokens.borderSubtle }}
+            />
 
-        {/* Chat Conversation Scroll Area */}
-        <div
-          ref={chatScrollRef}
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            paddingRight: 6,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 12,
-            marginBottom: 12,
-          }}
-        >
-          {chatMessages.map((msg, idx) => {
-            const isUser = msg.role === 'user';
-            return (
-              <div
-                key={idx}
-                style={{
-                  display: 'flex',
-                  flexDirection: isUser ? 'row-reverse' : 'row',
-                  alignItems: 'flex-start',
-                  gap: 10,
-                }}
-              >
-                <Avatar
-                  size={26}
-                  icon={isUser ? null : <RobotOutlined />}
-                  style={{
-                    background: isUser ? 'var(--openarp-primary)' : 'var(--openarp-surface-elevated)',
-                    border: '1px solid var(--openarp-border)',
-                    color: isUser ? '#ffffff' : 'var(--openarp-primary)',
-                    flexShrink: 0,
-                  }}
-                >
-                  {isUser ? 'Me' : null}
-                </Avatar>
+            {/* Queue List */}
+            <div
+              style={{
+                flex: 1,
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                paddingRight: 2,
+              }}
+            >
+              {loading ? (
                 <div
                   style={{
-                    maxWidth: '82%',
-                    background: isUser ? 'var(--openarp-primary)' : 'var(--openarp-surface)',
-                    border: isUser ? 'none' : '1px solid var(--openarp-border)',
-                    borderRadius: isUser ? '10px 2px 10px 10px' : '2px 10px 10px 10px',
-                    padding: '10px 12px',
-                    fontSize: 12,
-                    lineHeight: 1.6,
-                    color: isUser ? '#ffffff' : 'var(--openarp-text-primary)',
-                    whiteSpace: 'pre-wrap',
-                    wordBreak: 'break-word',
+                    flex: 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: 40,
                   }}
                 >
-                  {msg.text}
-                  <div style={{ fontSize: 9, color: isUser ? 'rgba(255, 255, 255, 0.7)' : 'var(--openarp-text-tertiary)', marginTop: 4, textAlign: isUser ? 'right' : 'left' }}>
-                    {msg.time}
+                  <Spin tip="正在拉取实时决策队列..." />
+                </div>
+              ) : decisions.length === 0 ? (
+                <div
+                  style={{
+                    flex: 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '32px 12px',
+                    textAlign: 'center',
+                  }}
+                >
+                  <Empty
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                    description={
+                      <span style={{ color: tokens.textSecondary, fontSize: 12.5 }}>
+                        暂无待处理的决策简报
+                      </span>
+                    }
+                  />
+                  <Button
+                    type="primary"
+                    icon={<ThunderboltOutlined />}
+                    onClick={() => setIsCreateModalOpen(true)}
+                    style={{ marginTop: 8 }}
+                  >
+                    发起 AI 决策推演
+                  </Button>
+                </div>
+              ) : (
+                decisions.map((item) => {
+                  const isSelected = selectedDecision?.id === item.id;
+                  const approved =
+                    item.status === 'approved' ||
+                    Boolean(
+                      item.approvalReceipt?.provenanceHash ||
+                        item.provenanceHash,
+                    );
+                  return (
+                    <div
+                      key={item.id}
+                      onClick={() => setSelectedDecisionId(item.id)}
+                      style={{
+                        padding: '11px 12px',
+                        borderRadius: 8,
+                        cursor: 'pointer',
+                        background: isSelected
+                          ? isDark
+                            ? 'rgba(59, 130, 246, 0.12)'
+                            : '#eff6ff'
+                          : tokens.surfaceSecondary,
+                        border: `1px solid ${
+                          isSelected ? tokens.primary : tokens.border
+                        }`,
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 6,
+                          marginBottom: 6,
+                        }}
+                      >
+                        <Space size={4} wrap>
+                          <Tag
+                            color={getSeverityColor(item.severity)}
+                            style={{ margin: 0, fontSize: 10 }}
+                          >
+                            {item.severity || 'ALERT'}
+                          </Tag>
+                          <Tag
+                            color={approved ? 'success' : 'processing'}
+                            style={{ margin: 0, fontSize: 10 }}
+                          >
+                            {approved ? '已签发凭证' : '待批准'}
+                          </Tag>
+                        </Space>
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 700,
+                            color: '#ef4444',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          敞口 ¥
+                          {(Number(item.riskExposureCny) || 0).toLocaleString()}
+                        </Text>
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: 13,
+                          fontWeight: 600,
+                          color: tokens.textPrimary,
+                          marginBottom: 4,
+                          lineHeight: 1.4,
+                        }}
+                      >
+                        {item.title}
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          fontSize: 11,
+                          color: tokens.textSecondary,
+                        }}
+                      >
+                        <span>
+                          <RobotOutlined style={{ marginRight: 4 }} />
+                          {item.employeeName || item.employeeRole || 'AI 参谋'}
+                        </span>
+                        {typeof item.confidence === 'number' && (
+                          <span>
+                            置信度{' '}
+                            {item.confidence <= 1
+                              ? `${(item.confidence * 100).toFixed(0)}%`
+                              : `${item.confidence}%`}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Bottom Summary: meta.totalSavedCny */}
+            <div
+              style={{
+                marginTop: 12,
+                padding: '10px 12px',
+                borderRadius: 8,
+                background: isDark ? 'rgba(16, 185, 129, 0.08)' : '#f0fdf4',
+                border: `1px solid ${
+                  isDark ? 'rgba(16, 185, 129, 0.25)' : '#bbf7d0'
+                }`,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 12,
+                  fontWeight: 500,
+                  color: tokens.textSecondary,
+                }}
+              >
+                累计风控挽回损益 (Total Saved)
+              </span>
+              <span
+                style={{
+                  fontSize: 15,
+                  fontWeight: 700,
+                  color: '#10b981',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                ¥{totalSavedCny.toLocaleString()}
+              </span>
+            </div>
+          </Card>
+        </Col>
+
+        {/* Right Immersive Decision Workbench */}
+        <Col xs={24} lg={16} xl={17}>
+          {!selectedDecision ? (
+            <Card
+              style={{
+                background: tokens.surface,
+                border: `1px solid ${tokens.border}`,
+                borderRadius: 10,
+                minHeight: 620,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Empty
+                description={
+                  <div style={{ color: tokens.textSecondary }}>
+                    <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>
+                      尚未选择决策简报
+                    </div>
+                    <div style={{ fontSize: 12.5 }}>
+                      请从左侧队列选择一条实时简报，或点击下方按钮向后端引擎发起 AI 决策推演。
+                    </div>
+                  </div>
+                }
+              >
+                <Button
+                  type="primary"
+                  icon={<ThunderboltOutlined />}
+                  onClick={() => setIsCreateModalOpen(true)}
+                >
+                  发起 AI 决策推演
+                </Button>
+              </Empty>
+            </Card>
+          ) : (
+            <Card
+              styles={{ body: { padding: 20 } }}
+              style={{
+                background: tokens.surface,
+                border: `1px solid ${tokens.border}`,
+                borderRadius: 10,
+              }}
+            >
+              {/* Decision Brief Header */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                  marginBottom: 16,
+                }}
+              >
+                <div style={{ flex: 1, minWidth: 260 }}>
+                  <Space size={6} wrap style={{ marginBottom: 6 }}>
+                    <Tag color={getSeverityColor(selectedDecision.severity)}>
+                      {selectedDecision.severity || 'DECISION'}
+                    </Tag>
+                    <Tag color="blue" icon={<RobotOutlined />}>
+                      {selectedDecision.employeeName ||
+                        selectedDecision.employeeRole}
+                    </Tag>
+                    <Tag color={isApproved ? 'success' : 'gold'}>
+                      {isApproved ? '已批准执行' : '等待人类拍板'}
+                    </Tag>
+                  </Space>
+                  <Title
+                    level={4}
+                    style={{
+                      margin: '0 0 6px',
+                      color: tokens.textPrimary,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {selectedDecision.title}
+                  </Title>
+                  {selectedDecision.summary && (
+                    <Paragraph
+                      style={{
+                        margin: 0,
+                        fontSize: 13,
+                        color: tokens.textSecondary,
+                      }}
+                    >
+                      {selectedDecision.summary}
+                    </Paragraph>
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: 8,
+                    background: tokens.surfaceSecondary,
+                    border: `1px solid ${tokens.border}`,
+                    textAlign: 'right',
+                    minWidth: 160,
+                  }}
+                >
+                  <div style={{ fontSize: 11, color: tokens.textSecondary }}>
+                    当前风险敞口
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 20,
+                      fontWeight: 700,
+                      color: '#ef4444',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    ¥
+                    {(
+                      Number(selectedDecision.riskExposureCny) || 0
+                    ).toLocaleString()}
                   </div>
                 </div>
               </div>
-            );
-          })}
 
-          {isThinking && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Avatar size={26} icon={<RobotOutlined />} style={{ background: 'var(--openarp-primary)' }} />
+              {/* 3-Way P&L Option Comparison Cards */}
+              <div style={{ marginBottom: 16 }}>
+                <div
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    color: tokens.textPrimary,
+                    marginBottom: 10,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                  }}
+                >
+                  <span>3 选 1 损益方案对比 (Option Matrix)</span>
+                  <span style={{ fontSize: 11.5, color: tokens.textSecondary }}>
+                    点击卡片切换执行路径
+                  </span>
+                </div>
+
+                {(!selectedDecision.options ||
+                  selectedDecision.options.length === 0) ? (
+                  <Alert
+                    type="info"
+                    showIcon
+                    message="后端暂未返回候选执行方案"
+                  />
+                ) : (
+                  <Row gutter={[12, 12]}>
+                    {selectedDecision.options.map((opt) => {
+                      const active = selectedOption?.id === opt.id;
+                      const profitDelta =
+                        opt.netProfitDeltaCny ?? opt.expectedMarginPreserved;
+                      return (
+                        <Col xs={24} md={8} key={opt.id}>
+                          <div
+                            onClick={() => !isApproved && setSelectedOptionId(opt.id)}
+                            style={{
+                              height: '100%',
+                              padding: 14,
+                              borderRadius: 8,
+                              cursor: isApproved ? 'default' : 'pointer',
+                              background: active
+                                ? isDark
+                                  ? 'rgba(59, 130, 246, 0.12)'
+                                  : '#eff6ff'
+                                : tokens.surfaceSecondary,
+                              border: `1.5px solid ${
+                                active ? tokens.primary : tokens.border
+                              }`,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              justifyContent: 'space-between',
+                              transition: 'all 0.15s ease',
+                            }}
+                          >
+                            <div>
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: 6,
+                                  marginBottom: 6,
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    fontSize: 13.5,
+                                    fontWeight: 700,
+                                    color: tokens.textPrimary,
+                                  }}
+                                >
+                                  {opt.title}
+                                </span>
+                                {opt.recommended && (
+                                  <Tag
+                                    color="blue"
+                                    style={{ margin: 0, fontSize: 10 }}
+                                  >
+                                    AI 推荐
+                                  </Tag>
+                                )}
+                              </div>
+
+                              {(opt.subtitle || opt.description) && (
+                                <div
+                                  style={{
+                                    fontSize: 12,
+                                    color: tokens.textSecondary,
+                                    marginBottom: 10,
+                                    lineHeight: 1.45,
+                                  }}
+                                >
+                                  {opt.subtitle || opt.description}
+                                </div>
+                              )}
+                            </div>
+
+                            <div
+                              style={{
+                                borderTop: `1px solid ${tokens.borderSubtle}`,
+                                paddingTop: 8,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 4,
+                                fontSize: 11.5,
+                              }}
+                            >
+                              {typeof profitDelta === 'number' && (
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                  }}
+                                >
+                                  <span style={{ color: tokens.textSecondary }}>
+                                    净损益影响
+                                  </span>
+                                  <span
+                                    style={{
+                                      fontWeight: 700,
+                                      color:
+                                        profitDelta >= 0 ? '#10b981' : '#ef4444',
+                                      fontVariantNumeric: 'tabular-nums',
+                                    }}
+                                  >
+                                    {formatCurrencyCny(profitDelta)}
+                                  </span>
+                                </div>
+                              )}
+
+                              {typeof opt.marginDeltaPct === 'number' && (
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                  }}
+                                >
+                                  <span style={{ color: tokens.textSecondary }}>
+                                    毛利率变动
+                                  </span>
+                                  <span
+                                    style={{
+                                      fontWeight: 600,
+                                      color:
+                                        opt.marginDeltaPct >= 0
+                                          ? '#10b981'
+                                          : '#f59e0b',
+                                    }}
+                                  >
+                                    {opt.marginDeltaPct > 0 ? '+' : ''}
+                                    {opt.marginDeltaPct}%
+                                  </span>
+                                </div>
+                              )}
+
+                              {opt.slaImpact && (
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                  }}
+                                >
+                                  <span style={{ color: tokens.textSecondary }}>
+                                    交付 SLA
+                                  </span>
+                                  <span style={{ color: tokens.textPrimary }}>
+                                    {opt.slaImpact}
+                                  </span>
+                                </div>
+                              )}
+
+                              {opt.riskLevel && (
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                  }}
+                                >
+                                  <span style={{ color: tokens.textSecondary }}>
+                                    风险等级
+                                  </span>
+                                  <Tag
+                                    color={
+                                      opt.riskLevel === 'low'
+                                        ? 'green'
+                                        : opt.riskLevel === 'high'
+                                          ? 'red'
+                                          : 'orange'
+                                    }
+                                    style={{ margin: 0, fontSize: 10 }}
+                                  >
+                                    {opt.riskLevel}
+                                  </Tag>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </Col>
+                      );
+                    })}
+                  </Row>
+                )}
+              </div>
+
+              {/* Human-in-the-Loop Parameter Slider */}
               <div
                 style={{
-                  background: 'var(--openarp-surface)',
-                  border: '1px solid var(--openarp-border)',
-                  borderRadius: '2px 10px 10px 10px',
-                  padding: '8px 12px',
-                  fontSize: 12,
-                  color: 'var(--openarp-text-secondary)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
+                  padding: '12px 16px',
+                  borderRadius: 8,
+                  background: tokens.surfaceSecondary,
+                  border: `1px solid ${tokens.border}`,
+                  marginBottom: 16,
                 }}
               >
-                <Spin size="small" />
-                <span>AI is traversing enterprise knowledge graph for ad-hoc inference...</span>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: 6,
+                  }}
+                >
+                  <Space size={6}>
+                    <SlidersOutlined style={{ color: tokens.primary }} />
+                    <span
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                        color: tokens.textPrimary,
+                      }}
+                    >
+                      {sliderLabel}
+                    </span>
+                  </Space>
+                  <Tag color="blue" style={{ margin: 0, fontWeight: 600 }}>
+                    当前设定: {sliderValue}
+                    {sliderUnit}
+                  </Tag>
+                </div>
+                <Slider
+                  min={sliderMin}
+                  max={sliderMax}
+                  step={sliderStep}
+                  value={sliderValue}
+                  disabled={isApproved}
+                  onChange={(val) => setSliderValue(Number(val))}
+                />
               </div>
-            </div>
-          )}
-        </div>
 
-        {/* Input Area */}
-        <div style={{ marginTop: 'auto' }}>
-          <Input.Search
-            placeholder="Enter follow-up question regarding this element..."
-            enterButton={
-              <Button type="primary" icon={<SendOutlined />}>
-                Ask
-              </Button>
-            }
-            value={inputQuestion}
-            onChange={(e) => setInputQuestion(e.target.value)}
-            onSearch={() => handleSendMessage()}
-            style={{
-              borderRadius: 6,
-            }}
+              {/* Embedded Dual-Tab Perspective Panel */}
+              <Tabs
+                defaultActiveKey="guardrails"
+                style={{ marginBottom: 16 }}
+                items={[
+                  {
+                    key: 'guardrails',
+                    label: (
+                      <span>
+                        <SafetyCertificateOutlined /> 5 级风控护栏与 ABAC 实时脱敏透视
+                      </span>
+                    ),
+                    children: (
+                      <div
+                        style={{
+                          padding: 14,
+                          borderRadius: 8,
+                          background: tokens.surfaceSecondary,
+                          border: `1px solid ${tokens.border}`,
+                        }}
+                      >
+                        {/* ABAC Real-time Masking Inspection Banner */}
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: 10,
+                            padding: '10px 14px',
+                            borderRadius: 7,
+                            background: tokens.surface,
+                            border: `1px solid ${tokens.border}`,
+                            marginBottom: 12,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            {selectedDecision.guardrails?.costFloorMasked ? (
+                              <LockOutlined
+                                style={{ fontSize: 18, color: '#8b5cf6' }}
+                              />
+                            ) : (
+                              <EyeOutlined
+                                style={{ fontSize: 18, color: '#10b981' }}
+                              />
+                            )}
+                            <div>
+                              <div
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: 600,
+                                  color: tokens.textPrimary,
+                                }}
+                              >
+                                成本底线字段 (costFloor) · 实时 ABAC 脱敏结果
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: 11,
+                                  color: tokens.textSecondary,
+                                }}
+                              >
+                                服务端判定身份:{' '}
+                                <strong>
+                                  {selectedDecision.guardrails?.persona ||
+                                    activePersona}
+                                </strong>
+                                {selectedDecision.guardrails?.abacPolicy
+                                  ? ` · 策略: ${selectedDecision.guardrails.abacPolicy}`
+                                  : ''}
+                              </div>
+                            </div>
+                          </div>
+
+                          <Tag
+                            color={
+                              selectedDecision.guardrails?.costFloorMasked
+                                ? 'purple'
+                                : 'green'
+                            }
+                            style={{
+                              margin: 0,
+                              fontSize: 12.5,
+                              fontWeight: 700,
+                              padding: '3px 10px',
+                              fontFamily: 'monospace',
+                            }}
+                          >
+                            {selectedDecision.guardrails?.costFloor !==
+                              undefined &&
+                            selectedDecision.guardrails?.costFloor !== null
+                              ? String(selectedDecision.guardrails.costFloor)
+                              : '未返回 costFloor'}
+                          </Tag>
+                        </div>
+
+                        {/* 5-Tier Guardrails List */}
+                        {selectedDecision.guardrails?.tiers &&
+                        selectedDecision.guardrails.tiers.length > 0 ? (
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 8,
+                            }}
+                          >
+                            {selectedDecision.guardrails.tiers.map(
+                              (tier, idx) => {
+                                const badge = getGuardrailStatusBadge(
+                                  tier.status,
+                                );
+                                return (
+                                  <div
+                                    key={`${tier.tier}-${idx}`}
+                                    style={{
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                      gap: 12,
+                                      padding: '8px 12px',
+                                      borderRadius: 6,
+                                      background: tokens.surface,
+                                      border: `1px solid ${tokens.borderSubtle}`,
+                                    }}
+                                  >
+                                    <div style={{ minWidth: 0, flex: 1 }}>
+                                      <div
+                                        style={{
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          gap: 8,
+                                        }}
+                                      >
+                                        <Tag
+                                          style={{ margin: 0, fontSize: 10 }}
+                                        >
+                                          L{tier.tier}
+                                        </Tag>
+                                        <span
+                                          style={{
+                                            fontSize: 12.5,
+                                            fontWeight: 600,
+                                            color: tokens.textPrimary,
+                                          }}
+                                        >
+                                          {tier.name}
+                                        </span>
+                                        {tier.ruleCode && (
+                                          <Text
+                                            code
+                                            style={{ fontSize: 10.5 }}
+                                          >
+                                            {tier.ruleCode}
+                                          </Text>
+                                        )}
+                                      </div>
+                                      <div
+                                        style={{
+                                          fontSize: 11.5,
+                                          color: tokens.textSecondary,
+                                          marginTop: 2,
+                                        }}
+                                      >
+                                        {tier.detail}
+                                      </div>
+                                    </div>
+                                    <Tag
+                                      color={badge.color}
+                                      style={{ margin: 0, flexShrink: 0 }}
+                                    >
+                                      {badge.text}
+                                    </Tag>
+                                  </div>
+                                );
+                              },
+                            )}
+                          </div>
+                        ) : (
+                          <Empty
+                            image={Empty.PRESENTED_IMAGE_SIMPLE}
+                            description="服务端暂未返回 5 级护栏明细"
+                          />
+                        )}
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'im-preview',
+                    label: (
+                      <span>
+                        <MessageOutlined /> 飞书 / 企业微信交互卡片实时同步预览
+                      </span>
+                    ),
+                    children: (
+                      <div
+                        style={{
+                          padding: 14,
+                          borderRadius: 8,
+                          background: tokens.surfaceSecondary,
+                          border: `1px solid ${tokens.border}`,
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            marginBottom: 12,
+                            flexWrap: 'wrap',
+                            gap: 8,
+                          }}
+                        >
+                          <Space size={6}>
+                            <Button
+                              size="small"
+                              type={
+                                imChannel === 'feishu' ? 'primary' : 'default'
+                              }
+                              onClick={() => setImChannel('feishu')}
+                            >
+                              飞书交互卡片 (Feishu)
+                            </Button>
+                            <Button
+                              size="small"
+                              type={
+                                imChannel === 'wecom' ? 'primary' : 'default'
+                              }
+                              onClick={() => setImChannel('wecom')}
+                            >
+                              企业微信卡片 (WeCom)
+                            </Button>
+                          </Space>
+                          <Text
+                            style={{
+                              fontSize: 11.5,
+                              color: tokens.textSecondary,
+                            }}
+                          >
+                            已同步当前方案与 {activePersona.toUpperCase()} 脱敏视图
+                          </Text>
+                        </div>
+
+                        {/* Interactive IM Card Mockup driven 100% by real selectedDecision */}
+                        {(() => {
+                          const backendPreview =
+                            imChannel === 'feishu'
+                              ? selectedDecision.channelPreviews?.feishu
+                              : selectedDecision.channelPreviews?.wecom;
+                          const previewTitle =
+                            backendPreview?.title ||
+                            `[OpenARP 决策审批] ${selectedDecision.title}`;
+                          const previewSummary =
+                            backendPreview?.summary || selectedDecision.summary;
+                          const previewFields = backendPreview?.fields || [
+                            {
+                              label: '数字员工',
+                              value:
+                                selectedDecision.employeeName ||
+                                selectedDecision.employeeRole,
+                            },
+                            {
+                              label: '风险敞口',
+                              value: `¥${(
+                                Number(selectedDecision.riskExposureCny) || 0
+                              ).toLocaleString()}`,
+                            },
+                            {
+                              label: '拟执行方案',
+                              value: selectedOption?.title || '--',
+                            },
+                            {
+                              label: '微调参数',
+                              value: `${sliderValue}${sliderUnit}`,
+                            },
+                            {
+                              label: '成本底线 (ABAC)',
+                              value:
+                                selectedDecision.guardrails?.costFloor !==
+                                  undefined &&
+                                selectedDecision.guardrails?.costFloor !== null
+                                  ? String(selectedDecision.guardrails.costFloor)
+                                  : '--',
+                            },
+                          ];
+
+                          return (
+                            <div
+                              style={{
+                                maxWidth: 520,
+                                borderRadius: 10,
+                                overflow: 'hidden',
+                                background: tokens.surface,
+                                border: `1px solid ${tokens.border}`,
+                                boxShadow: isDark
+                                  ? '0 6px 20px rgba(0,0,0,0.4)'
+                                  : '0 4px 12px rgba(0,0,0,0.06)',
+                              }}
+                            >
+                              <div
+                                style={{
+                                  padding: '10px 14px',
+                                  background:
+                                    imChannel === 'feishu'
+                                      ? '#2563eb'
+                                      : '#059669',
+                                  color: '#ffffff',
+                                  fontWeight: 600,
+                                  fontSize: 13,
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                }}
+                              >
+                                <span>{previewTitle}</span>
+                                <Tag
+                                  style={{
+                                    margin: 0,
+                                    background: 'rgba(255,255,255,0.2)',
+                                    border: 'none',
+                                    color: '#ffffff',
+                                    fontSize: 10,
+                                  }}
+                                >
+                                  {imChannel === 'feishu'
+                                    ? 'Feishu Bot'
+                                    : 'WeCom Bot'}
+                                </Tag>
+                              </div>
+
+                              <div style={{ padding: 14 }}>
+                                {previewSummary && (
+                                  <div
+                                    style={{
+                                      fontSize: 12,
+                                      color: tokens.textSecondary,
+                                      marginBottom: 10,
+                                      lineHeight: 1.5,
+                                    }}
+                                  >
+                                    {previewSummary}
+                                  </div>
+                                )}
+
+                                <Row gutter={[8, 8]} style={{ marginBottom: 12 }}>
+                                  {previewFields.map((f, idx) => (
+                                    <Col span={12} key={idx}>
+                                      <div
+                                        style={{
+                                          padding: '6px 8px',
+                                          borderRadius: 6,
+                                          background: tokens.surfaceSecondary,
+                                          border: `1px solid ${tokens.borderSubtle}`,
+                                        }}
+                                      >
+                                        <div
+                                          style={{
+                                            fontSize: 10.5,
+                                            color: tokens.textSecondary,
+                                          }}
+                                        >
+                                          {f.label}
+                                        </div>
+                                        <div
+                                          style={{
+                                            fontSize: 12,
+                                            fontWeight: 600,
+                                            color: tokens.textPrimary,
+                                          }}
+                                        >
+                                          {f.value}
+                                        </div>
+                                      </div>
+                                    </Col>
+                                  ))}
+                                </Row>
+
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: 8,
+                                    borderTop: `1px solid ${tokens.borderSubtle}`,
+                                    paddingTop: 10,
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      fontSize: 11,
+                                      color: tokens.textSecondary,
+                                    }}
+                                  >
+                                    {isApproved
+                                      ? '卡片状态：已在端内完成回执同步'
+                                      : '支持从 IM 端直接回调批准接口'}
+                                  </span>
+                                  <Button
+                                    type="primary"
+                                    size="small"
+                                    icon={<SendOutlined />}
+                                    loading={approving}
+                                    disabled={isApproved || !selectedOption}
+                                    onClick={() => handleApprove(imChannel)}
+                                  >
+                                    {isApproved
+                                      ? '已批准'
+                                      : imChannel === 'feishu'
+                                        ? '飞书端直接批准'
+                                        : '企微端直接批准'}
+                                  </Button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+
+              {/* Bottom Execution Bar + RFC 8785 Provenance Hash & Outbox */}
+              <div
+                style={{
+                  padding: '14px 16px',
+                  borderRadius: 8,
+                  background: isApproved
+                    ? isDark
+                      ? 'rgba(16, 185, 129, 0.08)'
+                      : '#f0fdf4'
+                    : tokens.surfaceSecondary,
+                  border: `1px solid ${
+                    isApproved
+                      ? isDark
+                        ? 'rgba(16, 185, 129, 0.35)'
+                        : '#86efac'
+                      : tokens.border
+                  }`,
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                  }}
+                >
+                  <div>
+                    <div
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 600,
+                        color: tokens.textPrimary,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      {isApproved ? (
+                        <>
+                          <CheckCircleOutlined style={{ color: '#10b981' }} />
+                          <span>已批准并签发确定性执行凭证</span>
+                        </>
+                      ) : (
+                        <>
+                          <AuditOutlined style={{ color: tokens.primary }} />
+                          <span>
+                            待执行方案：{selectedOption?.title || '未选择'} ·
+                            微调参数 {sliderValue}
+                            {sliderUnit}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        color: tokens.textSecondary,
+                        marginTop: 2,
+                      }}
+                    >
+                      批准后将由后端生成 RFC 8785 Canonical SHA-256 存证并投递 Outbox 事件队列
+                    </div>
+                  </div>
+
+                  <Button
+                    type="primary"
+                    size="large"
+                    icon={
+                      isApproved ? (
+                        <CheckCircleOutlined />
+                      ) : (
+                        <ThunderboltOutlined />
+                      )
+                    }
+                    loading={approving}
+                    disabled={isApproved || !selectedOption}
+                    onClick={() => handleApprove('web')}
+                  >
+                    {isApproved
+                      ? '已签发执行凭证'
+                      : '1-Click 批准并签发执行凭证'}
+                  </Button>
+                </div>
+
+                {(activeProvenanceHash || activeOutboxId) && (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      paddingTop: 12,
+                      borderTop: `1px dashed ${
+                        isDark ? 'rgba(16, 185, 129, 0.3)' : '#bbf7d0'
+                      }`,
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: 12,
+                      alignItems: 'center',
+                    }}
+                  >
+                    {activeProvenanceHash && (
+                      <div
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '4px 10px',
+                          borderRadius: 6,
+                          background: tokens.surface,
+                          border: `1px solid ${tokens.border}`,
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <SafetyCertificateOutlined
+                          style={{ color: '#10b981' }}
+                        />
+                        <span style={{ color: tokens.textSecondary }}>
+                          RFC 8785 SHA-256:
+                        </span>
+                        <Text
+                          code
+                          style={{
+                            margin: 0,
+                            fontSize: 11,
+                            maxWidth: 260,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {activeProvenanceHash}
+                        </Text>
+                        <Tooltip title="复制 Provenance Hash">
+                          <CopyOutlined
+                            style={{
+                              cursor: 'pointer',
+                              color: tokens.primary,
+                            }}
+                            onClick={() =>
+                              handleCopyText(
+                                activeProvenanceHash,
+                                'Provenance Hash',
+                              )
+                            }
+                          />
+                        </Tooltip>
+                      </div>
+                    )}
+
+                    {activeOutboxId && (
+                      <div
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '4px 10px',
+                          borderRadius: 6,
+                          background: tokens.surface,
+                          border: `1px solid ${tokens.border}`,
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <CloudSyncOutlined style={{ color: tokens.primary }} />
+                        <span style={{ color: tokens.textSecondary }}>
+                          Outbox ID:
+                        </span>
+                        <Text code style={{ margin: 0, fontSize: 11 }}>
+                          {activeOutboxId}
+                        </Text>
+                        <Badge
+                          status="success"
+                          text={
+                            <span
+                              style={{
+                                fontSize: 11,
+                                color: '#10b981',
+                                fontWeight: 600,
+                              }}
+                            >
+                              {activeOutboxStatus || 'READY'}
+                            </span>
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </Card>
+          )}
+        </Col>
+      </Row>
+
+      {/* ─── Create Real AI Decision Simulation Modal ──────────────────────── */}
+      <Modal
+        title={
+          <Space>
+            <ThunderboltOutlined style={{ color: tokens.primary }} />
+            <span>发起 AI 决策推演 (POST /api/ai/decisions)</span>
+          </Space>
+        }
+        open={isCreateModalOpen}
+        onCancel={() => setIsCreateModalOpen(false)}
+        onOk={() => createForm.submit()}
+        confirmLoading={creating}
+        okText="提交后端推演"
+        cancelText="取消"
+        width={560}
+      >
+        <Form
+          form={createForm}
+          layout="vertical"
+          initialValues={{ employeeRole: '订单毛利风控官' }}
+          onFinish={handleCreateDecision}
+          style={{ marginTop: 12 }}
+        >
+          <Form.Item
+            label="指派数字员工"
+            name="employeeRole"
+            rules={[{ required: true, message: '请选择数字员工角色' }]}
+          >
+            <Select
+              options={[
+                { value: '订单毛利风控官', label: '订单毛利风控官' },
+                { value: 'PMC 参谋', label: 'PMC 参谋' },
+                { value: 'MCP 网关管家', label: 'MCP 网关管家' },
+              ]}
+            />
+          </Form.Item>
+
+          <Form.Item
+            label="业务异常 / 决策推演场景描述"
+            name="scenarioPrompt"
+            rules={[
+              { required: true, message: '请输入需要 AI 推演的业务场景提示词' },
+            ]}
+          >
+            <TextArea
+              rows={4}
+              placeholder="请描述当前运营异常或需要辅助决策的场景，后端 AI 引擎将实时计算 3-选-1 损益方案与 5 级护栏..."
+            />
+          </Form.Item>
+
+          <Alert
+            type="info"
+            showIcon
+            icon={<ExclamationCircleOutlined />}
+            message="将真实调用后端 /api/ai/decisions 接口，并按当前 ABAC 身份头进行字段级脱敏。"
           />
-        </div>
-      </Drawer>
+        </Form>
+      </Modal>
     </div>
   );
 }

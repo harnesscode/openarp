@@ -34,7 +34,19 @@ export class DecoupledRiskClassifier {
   }): OperationRiskAssessment {
     const act = (params.actionName || '').toLowerCase();
     const intent = (params.promptIntent || '').toLowerCase();
-    const isExplicitRead = act.startsWith('query_') || act.startsWith('get_') || act.startsWith('search_') || act.startsWith('find_') || act.startsWith('analyze_') || act.startsWith('list_') || act.startsWith('read_');
+    const isExplicitRead =
+      act === 'read' ||
+      act === 'query' ||
+      act === 'list' ||
+      act === 'get' ||
+      act === 'search' ||
+      act.startsWith('query_') ||
+      act.startsWith('get_') ||
+      act.startsWith('search_') ||
+      act.startsWith('find_') ||
+      act.startsWith('analyze_') ||
+      act.startsWith('list_') ||
+      act.startsWith('read_');
     const isWriteOrMutation = act.startsWith('modify_') || act.startsWith('update_') || act.startsWith('create_') || act.startsWith('delete_') || act.startsWith('adjust_') || act.startsWith('drop_') || act.startsWith('truncate_') || (params.payload && Object.keys(params.payload).length > 0);
     const type = params.executionType || (isExplicitRead && !isWriteOrMutation ? 'readonly' : 'write_acid');
 

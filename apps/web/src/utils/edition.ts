@@ -15,12 +15,13 @@ export const EDITIONS_MAP: Record<OpenArpEdition, EditionInfo> = {
     name: '开源社区版 (Community Edition)',
     badge: 'CE · 社区版',
     tagColor: '#10b981',
-    description: '单用户极致体验，聚焦领域蓝图建模（WrenAI MDL）与 AI 自然语言 CRUD / Text-to-SQL 分析',
+    description:
+      'Embedded PGlite 开箱即用 + 单 Admin 体验 + 只读单 Token MCP 预览 + 决策简报流与蓝图编译',
     coreHighlights: [
-      '单用户零摩擦开箱即用（免鉴权阻断）',
-      '可视化蓝图建模与 WrenAI MDL 规范导出',
-      '纯 TypeScript 原生 Text-to-SQL 引擎与自纠错',
-      '自然语言 CRUD 变更预演与持久化',
+      'Embedded PGlite 零配置开箱即用，单 Admin 极致体验',
+      '只读单 Token MCP 协议预览与 Semantic SQL 查询验证',
+      '决策简报流（Action Stream）3-选-1 损益协同体验',
+      '架构师蓝图（Blueprint Studio）领域建模（MDL）与增量编译',
     ],
   },
   ee: {
@@ -28,12 +29,13 @@ export const EDITIONS_MAP: Record<OpenArpEdition, EditionInfo> = {
     name: '商业企业版 (Enterprise Edition)',
     badge: 'EE · 商业版',
     tagColor: '#3b82f6',
-    description: '面向中大型企业，提供多组织层级、精细 RBAC/ABAC、外部 ERP 连接器与不可篡改审计',
+    description:
+      '非侵入式外挂 SAP/用友/金蝶 Data Hub + ABAC 行列脱敏 + 审批席位全员免费 + RFC 8785 审计与 Outbox 写回',
     coreHighlights: [
-      '企业多组织与用户部门层级',
-      '行级数据过滤与列级脱敏 ABAC 权限',
-      '外部传统 ERP / SAP / 异构数据库双图谱连接器',
-      '严肃业务流 Human-in-the-Loop 审批与审计回滚',
+      '非侵入式外挂 SAP / 用友 / 金蝶 Data Hub 异构数据总线',
+      'ABAC 动态行级过滤与列级敏感字段实时脱敏',
+      '审批席位全员免费，Human-in-the-Loop 门禁协同签发',
+      'RFC 8785 不可篡改审计存证与事务性 Outbox 幂等写回',
     ],
   },
   saas: {
@@ -41,12 +43,13 @@ export const EDITIONS_MAP: Record<OpenArpEdition, EditionInfo> = {
     name: '云端多租户版 (Cloud SaaS)',
     badge: 'SaaS · 多租户',
     tagColor: '#f59e0b',
-    description: '面向中小微组织与敏捷团队，提供弹性多租户隔离、算力托管与行业蓝图生态市场',
+    description:
+      'RLS/独立 Schema 隔离 + ARP Credits 预算封顶「降级不断服」+ 飞书/企微/钉钉卡片 + 行业蓝图市场',
     coreHighlights: [
-      '原生多租户架构与数据物理/逻辑混合隔离',
-      '算力托管池与小参数/大参数智能模型分流',
-      '行业垂直蓝图应用市场与独立顾问分成生态',
-      '办公协同软件（钉钉/企微/飞书/Slack）一键直连',
+      '原生 RLS / 独立 Schema 混合多租户物理与逻辑隔离',
+      'ARP Credits 预算封顶与智能分流「降级不断服」保障',
+      '飞书 / 企微 / 钉钉交互式决策卡片一键协同审批',
+      '行业垂直蓝图应用市场与生态模板一键安装部署',
     ],
   },
 };

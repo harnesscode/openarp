@@ -48,16 +48,40 @@ export interface MdlSchema {
   metrics: MdlMetric[];
 }
 
+export type SqlFilterOperator =
+  | '='
+  | '!='
+  | '<>'
+  | '<'
+  | '<='
+  | '>'
+  | '>='
+  | 'LIKE'
+  | 'ILIKE'
+  | 'IN'
+  | 'NOT IN'
+  | 'IS NULL'
+  | 'IS NOT NULL';
+
+export interface SemanticFilter {
+  field: string;
+  operator: SqlFilterOperator;
+  value?: any;
+}
+
+export interface SemanticCompileOptions {
+  /** Mandatory ABAC row-level filters injected into WHERE */
+  scopeFilters?: Array<{ field: string; operator: string; value: any }>;
+  /** ABAC column-level fields masked as '***' in SELECT */
+  maskedFields?: string[];
+}
+
 export interface SemanticQueryIntent {
   primaryModel: string;
   selectedModels: string[];
   metrics: string[];
   dimensions: string[];
-  filters?: Array<{
-    field: string;
-    operator: '=' | '!=' | '>' | '>=' | '<' | '<=' | 'LIKE' | 'IN';
-    value: any;
-  }>;
+  filters?: SemanticFilter[];
   orderBy?: {
     field: string;
     direction: 'ASC' | 'DESC';
