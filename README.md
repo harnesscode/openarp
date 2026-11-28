@@ -2,10 +2,10 @@
 
 # OpenARP
 
-### 🧠 Agentic Resource Planning: The Autonomous Decision & Planning Operating System
+### 🧠 Agentic Resource Planning: The Governed Decision Cockpit & AI Execution Gateway above Legacy ERPs
 
 <p align="center">
-  <b>Reimagining enterprise operations from static "digital filing cabinets" to proactive, 24/7 decision-making brains.</b>
+  <b>Don't replace your audited ERP. Overlay an AI-native Dual-Graph Decision Brain, 5-Tier Permission Guardrail, and Enterprise MCP Gateway in 4–8 weeks.</b>
 </p>
 
 [![Website](https://img.shields.io/badge/Website-openarp.io-4F46E5?logo=google-chrome&logoColor=white)](https://openarp.io)
@@ -15,7 +15,7 @@
 [![pnpm Version](https://img.shields.io/badge/pnpm-%3E%3D9.0.0-F69220?logo=pnpm&logoColor=white)](https://pnpm.io)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 
-[**Website**](https://openarp.io) • [**Explore Features**](#-core-capabilities) • [**Architecture**](#-architecture-overview) • [**Quick Start**](#-quick-start) • [**Tech Stack**](#-tech-stack) • [**Documentation**](./docs)
+[**Website**](https://openarp.io) • [**Why OpenARP**](#-why-openarp) • [**Core Capabilities**](#-core-capabilities) • [**Quick Start**](#-quick-start) • [**Docs**](./docs)
 
 <br/>
 
@@ -27,41 +27,28 @@
 
 ## 💡 Why OpenARP?
 
-For decades, enterprises have relied on **ERP (Enterprise Resource Planning)** systems. While ERPs excel at recording historical transactions for accounting and audits, their rigid architectures were never engineered for proactive decision-making. 
+For decades, enterprises have relied on **ERP systems** (SAP, Oracle, NetSuite, Kingdee, Yonyou) as their **System of Record**. Replacing an audited ERP takes 6–18 months and carries unacceptable operational risk. Meanwhile, modern **desktop & workplace AI agents** (WorkBuddy, Claude Cowork, Microsoft Copilot) excel at documents and chat, but lack relational ACID ledgers, row/column ABAC masking, and transactional rollback—no CIO will let a generic AI write directly to core business databases.
 
-Attaching an AI Copilot to a legacy database is like mounting a jet engine to a horse carriage—it speeds up data retrieval, but the core system remains a passive recording archive.
+**OpenARP bridges this exact gap as a non-invasive Decision & Governance Overlay:**
 
-**OpenARP introduces a category shift: Agentic Resource Planning (ARP).**
-
-| Dimension | Traditional ERP | OpenARP |
-| :--- | :--- | :--- |
-| **System Metaphor** | Passive "Digital Filing Cabinet" | Proactive "Enterprise Brain" |
-| **Information Scope** | Siloed internal data (finance, inventory, HR) | **Dual-Graph Perception**: Internal operations + Real-time external world signals |
-| **Primary Output** | Delayed dashboards and passive static reports | **Executable Actions & Strategies** with scenario simulations |
-| **Human Role** | Data analyst (manual report assembly) | **Decision Approver** (1-click approval & oversight) |
-| **Response Window** | Post-incident review (lagging days/weeks) | **24/7 Continuous Monitoring** with real-time risk mitigation |
+| Dimension | Legacy ERP *(System of Record)* | Generic Desktop Agents *(WorkBuddy / Cowork)* | **OpenARP *(Governed Decision Brain & MCP Gateway)*** |
+| :--- | :--- | :--- | :--- |
+| **Core Role** | Post-incident accounting & audit archive | Personal/team chat, docs & email assistant | **Proactive Decision Cockpit + AI Execution Guardrail** |
+| **Information Scope** | Siloed internal transactions | Local files, emails, IM & web | **Dual-Graph Perception**: Internal ERP/BOM + Real-time external market signals |
+| **Primary Output** | Lagging static reports & forms | Unstructured summaries & single-turn answers | **3-Option Quantified P&L Action Cards + Controlled Execution** |
+| **AI Security & Control** | No semantic guardrail for external AI | File/chat-level access; no row/column masking | **5-Tier Permission Pipeline + ABAC Masking + RFC 8785 Provenance** |
+| **Deployment Model** | 6–18 month core system replacement | Unconnected to audited relational ledgers | **4–8 week non-invasive overlay** (Read-Only Mirror → Outbox Write-Back) |
 
 ---
 
-## 🔭 The Future of Software: Beyond Packaged SaaS
+## 🎯 Three High-ROI Beachhead Scenarios
 
-OpenARP is engineered around a fundamental paradigm shift in post-code enterprise computing:
-
-### 1. ~~Code~~ ➔ Intent, Constraint & Judgment
-In the AI era, raw boilerplate code is cheap and disposable. The three true pillars of modern enterprise software are:
-- **Intent (意图):** Expressed by domain experts in natural language ("We are a manufacturer managing customer credit with 3 tiers and margin caps").
-- **Constraint (约束):** Invariants, ACID rails, regulatory limits, and security barriers that AI must never violate.
-- **Judgment (判断):** *"What is scarce is the person who knows what is right."* The domain expert, freed from technical syntax, acts as the final arbiter of business correctness.
-
-### 2. What Fades vs. What Endures
-- **What Fades:** Commoditized, rigid **Packaged SaaS**. Buying pre-baked, one-size-fits-all forms and static menus is rendered obsolete when AI can generate bespoke architectures on demand.
-- **What Endures:**
-  1. **Frozen Decisions (被冻结的决策):** A company's hard-won organizational policies, authority matrices, and contracts—crystallized in **OpenARP Business Blueprints**.
-  2. **Grown Trust (长出来的信任):** Trust built iteratively through explainable decision trails, confidence scores, and strict human-in-the-loop sign-offs.
-  3. **Proven Foundations (被证明正确的地基):** Relational integrity, transactional consistency, and multi-domain graph validation that guarantee enterprise resilience.
-
-### 3. Software as a Mother Tongue
-Software is no longer a static product to be operated; it becomes **a native conversational medium between humanity and the real world**. Natural intent compiles into domain blueprints, renders generative runtime interfaces on the fly, and drives proactive operational actions.
+1. **Cross-Border Trade & Bulk Supply Chain — *Dynamic Margin Guard & FX/Freight Hedging***
+   Monitors ERP orders against live FX rates, ocean freight indices, and commodity prices; pushes 3-option stop-loss P&L cards before margin erosion hits the bottom line.
+2. **Discrete Manufacturing & Distribution — *Multi-Level BOM Shortage & Inventory Hedging***
+   Penetrates multi-level BOMs, open POs, and supplier lead-time drift to quantify line-stoppage loss vs. air-freight expedite vs. engineering substitutes.
+3. **Legacy ERP Compliance & Governed MCP — *7×24 Audit & Safe Desktop AI Access***
+   Connects WorkBuddy / Claude Cowork to legacy ERPs via a governed MCP gateway with automatic ABAC cost-floor masking, high-risk write interception, and immutable SHA-256 audit trails.
 
 ---
 
@@ -69,86 +56,46 @@ Software is no longer a static product to be operated; it becomes **a native con
 
 ### 1. 🌐 Dual-Graph Perception: Connecting Internal Operations with the World
 
-<img src="./assets/openarp_hero_banner.jpg" alt="Dual-Graph Perception" width="100%" style="border-radius: 8px;" />
-
-Traditional software operates in a vacuum. OpenARP dynamically reconciles two interconnected knowledge graphs in real time:
-- **Internal Enterprise Graph:** Live inventory levels, production capacities, purchase orders, financial balances, and workforce allocations.
-- **External World Dynamic Graph:** Commodity spot prices, shipping routes & port congestions, geopolitical supply disruptions, competitor disclosures, and macroeconomic trends.
-
-> **OpenARP doesn't just tell you what happened inside; it predicts how external shifts affect your bottom line and formulates what you should do next.**
+OpenARP dynamically reconciles two interconnected knowledge graphs in real time:
+- **Internal Enterprise Graph:** Live inventory levels, multi-level BOMs, open purchase orders, order margins, and credit limits mapped via MDL semantics.
+- **External World Dynamic Graph:** Commodity spot prices, FX rates, shipping routes & port congestion, supplier lead-time drift, and macroeconomic signals.
 
 ---
 
-### 2. 🎯 Action-First Decision Cockpit: From Reports to One-Click Execution
+### 2. 🎯 Action-First Decision Cockpit & 1-Click Approval Loop
 
-<img src="./assets/openarp_decision_cockpit.jpg" alt="Action Simulation & Decision Cockpit" width="100%" style="border-radius: 8px;" />
-
-ERP systems generate charts for meetings; **OpenARP generates actions for execution**.
-- **Continuous Vigilance (7x24):** Autonomous AI agents continuously monitor the dual graph for anomalies and cost optimizations.
-- **Multi-Path Scenario Simulation:** Simulates multiple counter-strategies simultaneously (e.g., *Do Nothing (-$1.2M)* vs. *Alternative Supplier A (+$350K)* vs. *Forward Hedging (+$120K)*).
-- **Quantified P&L Impacts:** Calculates bottom-line financial effects, operational delivery times, and risk confidence scores before actions are taken.
-- **Human-in-the-Loop Approval:** Presents complete, validated action payloads for one-click executive sign-off.
+ERP systems generate charts for meetings; **OpenARP generates quantified actions for execution**:
+- **7×24 Proactive Monitoring (`ProactiveAgentManager`):** Continuously scans the dual graph for margin erosion, stockout risks, and compliance anomalies.
+- **Multi-Path P&L Simulation (`DecisionSimulationEngine`):** Evaluates counter-strategies side-by-side (*Do Nothing* vs. *Alternative Sourcing* vs. *Forward Hedging*) with projected P&L, confidence, and time-to-impact.
+- **Human-in-the-Loop Approval:** Delivers complete action payloads in the Web Decision Cockpit and IM interactive cards (Feishu / WeCom / DingTalk) with **RFC 8785 SHA-256 `ProvenanceLedger`** receipts.
 
 ---
 
-### 3. 🧩 Dynamic Schema & Generative A2UI Engine
+### 3. 🧩 Blueprint Compiler Studio & Generative A2UI Engine
 
-<img src="./assets/openarp_system_creation_ui.png" alt="Generative UI & Schema Engine" width="100%" style="border-radius: 8px;" />
-
-Enterprise needs evolve faster than development cycles. OpenARP integrates a runtime dynamic schema engine:
-- **Natural Language Schema Creation:** Describe business requirements to instantiate PostgreSQL database tables, relationships, and validation rules instantly.
-- **A2UI Generative Interfaces:** JSON Schema-driven components render rich, interactive approval cards, tables, forms, and workflows at runtime without re-compiling code.
-- **Zero-Downtime Adaptability:** Safely evolve business models and data collections on the fly while retaining enterprise data integrity.
+Enterprise policies evolve faster than release cycles. OpenARP's **Intent-to-Constraint Studio** turns domain rules into governed runtime models:
+- **Visual ER & MDL Topology:** Inspect database collections, foreign keys, and governing rules in a unified 3-pane IDE.
+- **Intent-to-Constraint Compilation:** Describe business invariants in natural language to generate Git-style schema/rule diffs validated by `ConstraintSolver` and `SemanticDriftGuard`.
+- **A2UI Live Preview:** Preview runtime forms, risk-tiered actions, and approval cards before hot-publishing with zero downtime.
 
 ---
 
-## 🏛️ Architecture Overview
+### 4. 🛡️ 5-Tier AI Permission Pipeline, Semantic SQL & Enterprise MCP Gateway
 
-```text
-  ┌─────────────────────────────────────────────────────────────────┐
-  │                    EXTERNAL WORLD SIGNALS                       │
-  │     Commodity Prices • Supply Disruptions • Macro Trends        │
-  └───────────────────────────────┬─────────────────────────────────┘
-                                  │
-                                  ▼
- ┌───────────────────────────────────────────────────────────────────┐
- │               OPENARP DUAL-GRAPH INTELLIGENCE CORE                │
- │  ┌─────────────────────────┐         ┌─────────────────────────┐  │
- │  │ External Dynamics Graph │ ◄──────►│ Internal Business Graph │  │
- │  └─────────────────────────┘         └─────────────────────────┘  │
- │                                 │                                 │
- │                                 ▼                                 │
- │  ┌─────────────────────────────────────────────────────────────┐  │
- │  │             AGENTIC DECISION & SIMULATION ENGINE            │  │
- │  │    • Anomaly Detection     • Multi-Path Scenario Sim        │  │
- │  │    • P&L Impact Calculation• Executable Plan Generation     │  │
- │  └──────────────────────────────┬──────────────────────────────┘  │
- └─────────────────────────────────┼─────────────────────────────────┘
-                                   │
-                                   ▼
- ┌───────────────────────────────────────────────────────────────────┐
- │            A2UI INTERACTIVE COCKPIT & HUMAN-IN-THE-LOOP           │
- │               [ Proactive Strategy & Impact Cards ]               │
- │                   [ 🔘 1-Click Approve & Execute ]                │
- └─────────────────────────────────┬─────────────────────────────────┘
-                                   │ Approved
-                                   ▼
- ┌───────────────────────────────────────────────────────────────────┐
- │                   AUTONOMOUS WORKFLOW EXECUTION                   │
- │       Orders Placed • Inventory Reallocated • Suppliers Notified   │
- └───────────────────────────────────────────────────────────────────┘
-```
+- **5-Tier Defense-in-Depth (`EnterprisePermissionPipeline`):** Enforces immutable protected asset boundaries, tenant deny rules, decoupled risk classification (`DecoupledRiskClassifier`), **ABAC row-level filtering & column-level dynamic masking** (e.g., masking cost floors for sales roles), and mandatory human escrow for high-risk writes.
+- **Semantic SQL Engine (`SemanticAskPipeline`):** Uses MDL shortest-path JOIN resolution (`MdlGraphResolver`), read-only `SELECT` guards, and parameterized validation to eliminate multi-table LLM hallucinations.
+- **Bidirectional MCP Gateway *(Rolling out 2027 Q2)*:** Exposes governed business queries to **WorkBuddy, Claude Cowork, and Cursor** with employee identity passthrough and ABAC masking, while suspending sensitive write intents for executive sign-off.
 
 ---
 
 ## 🛠 Tech Stack
 
 - **Monorepo Architecture:** Turborepo + pnpm workspaces
-- **Frontend Stack:** React 18 + Vite + Schema Engine + Vanilla CSS
+- **Frontend Stack:** React 18 + Vite + Ant Design 5 + ReactFlow + Schema Engine
 - **Backend Core:** Node.js (>=20) + Koa + Dynamic Resourcer (REST/GraphQL routing)
-- **Database & Vectors:** PostgreSQL 16 (with `pgvector` extension) + Sequelize ORM + Redis 7
-- **AI & Agent Runtime:** Multi-provider LLM Layer (OpenAI, Anthropic, DeepSeek, Local LLMs)
-- **Security & RBAC/ABAC:** JWT authentication + Granular Attribute-Based Access Control
+- **Database & Vectors:** PostgreSQL 16 (`pgvector`) + Sequelize ORM + Redis 7
+- **AI & Agent Runtime:** Multi-provider LLM Layer (OpenAI, Anthropic, DeepSeek, Qwen, local vLLM/Ollama), Semantic SQL, and MCP
+- **Security & Governance:** JWT + 5-Tier Permission Pipeline + ABAC Row/Column Masking + RFC 8785 Provenance
 - **DevOps & Containers:** Docker & Docker Compose
 
 ---
@@ -197,17 +144,19 @@ Open **`http://localhost:5173`** in your browser.
 openarp/
 ├── apps/
 │   ├── server/               # OpenARP Core Server (Koa + Plugin Engine)
-│   └── web/                  # Web Client (React + Schema-driven UI)
+│   └── web/                  # Web Client (Decision Cockpit, Dual-Graph Mesh & Studio IDE)
 ├── packages/
 │   ├── core/
-│   │   ├── ai/               # Agent orchestration & LLM abstraction
+│   │   ├── ai/               # PermissionPipeline, SemanticSQL, Simulation, Blueprint Compiler
 │   │   ├── database/         # Dynamic Collection Manager & ORM adapter
 │   │   ├── resourcer/        # Dynamic resource endpoint router
-│   │   ├── schema-engine/    # Runtime JSON Schema UI renderer
+│   │   ├── schema-engine/    # Runtime JSON Schema / A2UI renderer
 │   │   └── server/           # OpenARP application container & lifecycle
-│   └── plugins/              # Modular plugins (ACL, Workflows, Audit, etc.)
+│   └── plugins/              # Modular plugins (AI, ACL, Workflows, Audit, etc.)
+├── ee/
+│   └── packages/             # Enterprise Edition modules (Connectors, Governance, Security, Marketplace)
 ├── assets/                   # Architecture & UI showcase imagery
-├── docs/                     # Guides & Agentic Resource Planning whitepapers
+├── docs/                     # Product specifications & 2027–2029 strategic roadmap
 └── docker-compose.yml        # Infrastructure container orchestration
 ```
 

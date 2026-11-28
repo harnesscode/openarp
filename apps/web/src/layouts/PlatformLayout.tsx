@@ -7,7 +7,7 @@ import {
   Dropdown,
   Tooltip,
   message,
-  Segmented,
+  Space,
 } from 'antd';
 import type { MenuProps } from 'antd';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -140,7 +140,7 @@ const CORE_PERSPECTIVES = [
   },
   {
     key: '/admin/blueprints',
-    label: '🧩 架构师蓝图 (Studio)',
+    label: '🧩 架构师蓝图',
     match: (path: string) => path.startsWith('/admin/blueprints'),
   },
 ];
@@ -267,6 +267,8 @@ export function PlatformLayout({
     const found = CORE_PERSPECTIVES.find((p) => p.match(location.pathname));
     return found ? found.key : '';
   }, [location.pathname]);
+
+  const isCockpitRoute = Boolean(activePerspective);
 
   const activeGovernanceItem = useMemo(() => {
     return GOVERNANCE_ITEMS.find(
@@ -509,6 +511,8 @@ export function PlatformLayout({
     <Layout
       style={{
         minHeight: '100vh',
+        height: isCockpitRoute ? '100vh' : undefined,
+        overflow: isCockpitRoute ? 'hidden' : undefined,
         background: themeTokens.bg,
         color: themeTokens.textPrimary,
       }}
@@ -518,16 +522,17 @@ export function PlatformLayout({
         style={{
           background: themeTokens.surface,
           borderBottom: `1px solid ${themeTokens.border}`,
-          height: 56,
+          height: 52,
           lineHeight: 'normal',
-          padding: '0 20px',
+          padding: '0 12px',
           position: 'sticky',
           top: 0,
           zIndex: 100,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 12,
+          gap: 8,
+          overflow: 'hidden',
           transition: 'background 0.2s ease, border-color 0.2s ease',
         }}
       >
@@ -676,9 +681,9 @@ export function PlatformLayout({
                 key={tab.key}
                 onClick={() => navigate(tab.key)}
                 style={{
-                  padding: '5px 14px',
+                  padding: '4px 10px',
                   borderRadius: 6,
-                  fontSize: 12.5,
+                  fontSize: 12,
                   fontWeight: isActive ? 600 : 500,
                   cursor: 'pointer',
                   whiteSpace: 'nowrap',
@@ -719,24 +724,24 @@ export function PlatformLayout({
             icon={<SearchOutlined />}
             onClick={() => setIsCommandPaletteOpen(true)}
             style={{
-              height: 30,
+              height: 28,
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 6,
+              gap: 4,
               background: themeTokens.surfaceSecondary,
               borderColor: themeTokens.border,
               color: themeTokens.textPrimary,
-              fontSize: 12,
-              padding: '0 10px',
+              fontSize: 11.5,
+              padding: '0 8px',
             }}
           >
-            <span>Semantic SQL</span>
+            <span>SQL</span>
             <span
               style={{
                 fontSize: 10,
                 fontFamily: 'monospace',
-                padding: '0 5px',
-                lineHeight: '16px',
+                padding: '0 4px',
+                lineHeight: '15px',
                 borderRadius: 4,
                 background: themeTokens.surface,
                 border: `1px solid ${themeTokens.border}`,
@@ -747,99 +752,102 @@ export function PlatformLayout({
             </span>
           </Button>
 
-          {/* Global Real-time ABAC Identity Perspective Switcher */}
-          <Tooltip title="全局实时 ABAC 身份视角切换：触发后各视图立即按服务端行级/列级脱敏策略刷新">
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                background: themeTokens.surfaceSecondary,
-                border: `1px solid ${themeTokens.border}`,
-                borderRadius: 7,
-                padding: '2px 4px 2px 8px',
-              }}
-            >
-              <span
-                style={{
-                  fontSize: 10.5,
-                  fontWeight: 600,
-                  color: themeTokens.textSecondary,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
-              >
-                <SafetyCertificateOutlined
-                  style={{
-                    color:
-                      PERSONA_OPTIONS.find((p) => p.value === persona)
-                        ?.tagColor || themeTokens.primary,
-                  }}
-                />
-                <span>ABAC</span>
-              </span>
-              <Segmented
-                size="small"
-                value={persona}
-                onChange={(val) => handlePersonaChange(val as PersonaRole)}
-                options={PERSONA_OPTIONS.map((p) => ({
-                  value: p.value,
-                  label: (
-                    <span style={{ fontSize: 11.5, fontWeight: 500 }}>
+          {/* Global Real-time ABAC Identity Perspective Switcher (Compact Dropdown) */}
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              selectedKeys: [persona],
+              items: PERSONA_OPTIONS.map((p) => ({
+                key: p.value,
+                label: (
+                  <Space size={6}>
+                    <span
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        background: p.tagColor,
+                        display: 'inline-block',
+                      }}
+                    />
+                    <span style={{ fontWeight: persona === p.value ? 600 : 400 }}>
                       {p.label}
                     </span>
-                  ),
-                }))}
-              />
-            </div>
-          </Tooltip>
-
-          {/* Real ARP Credits Status Badge */}
-          <Tooltip
-            title={
-              credits
-                ? `ARP Credits 实时配额 (${credits.plan || 'Standard'}) · 点击刷新`
-                : 'ARP Credits 实时状态暂不可用 (点击重试)'
-            }
+                  </Space>
+                ),
+                onClick: () => handlePersonaChange(p.value),
+              })),
+            }}
           >
             <div
-              onClick={loadCredits}
               style={{
-                height: 30,
-                padding: '0 10px',
-                borderRadius: 6,
-                background: themeTokens.surfaceSecondary,
-                border: `1px solid ${themeTokens.border}`,
+                height: 28,
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 6,
+                gap: 5,
+                background: themeTokens.surfaceSecondary,
+                border: `1px solid ${themeTokens.border}`,
+                borderRadius: 6,
+                padding: '0 8px',
                 cursor: 'pointer',
                 fontSize: 11.5,
-                color: themeTokens.textPrimary,
                 userSelect: 'none',
+                whiteSpace: 'nowrap',
               }}
             >
-              <WalletOutlined
+              <SafetyCertificateOutlined
                 style={{
-                  color: credits ? '#10b981' : themeTokens.textTertiary,
-                  fontSize: 12.5,
+                  color:
+                    PERSONA_OPTIONS.find((p) => p.value === persona)
+                      ?.tagColor || themeTokens.primary,
+                  fontSize: 12,
                 }}
               />
-              <span style={{ color: themeTokens.textSecondary }}>Credits:</span>
-              <span
-                style={{
-                  fontWeight: 600,
-                  fontVariantNumeric: 'tabular-nums',
-                  color: credits
-                    ? themeTokens.textPrimary
-                    : themeTokens.textTertiary,
-                }}
-              >
-                {creditsLoading ? '...' : creditsBadgeText}
+              <span style={{ color: themeTokens.textSecondary }}>ABAC:</span>
+              <span style={{ fontWeight: 600, color: themeTokens.textPrimary }}>
+                {PERSONA_OPTIONS.find((p) => p.value === persona)?.label || persona}
               </span>
+              <DownOutlined style={{ fontSize: 9, opacity: 0.7 }} />
             </div>
-          </Tooltip>
+          </Dropdown>
+
+          {/* Real ARP Credits Status Badge */}
+          <div
+            onClick={loadCredits}
+            style={{
+              height: 28,
+              padding: '0 8px',
+              borderRadius: 6,
+              background: themeTokens.surfaceSecondary,
+              border: `1px solid ${themeTokens.border}`,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              cursor: 'pointer',
+              fontSize: 11.5,
+              color: themeTokens.textPrimary,
+              userSelect: 'none',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <WalletOutlined
+              style={{
+                color: credits ? '#10b981' : themeTokens.textTertiary,
+                fontSize: 12,
+              }}
+            />
+            <span
+              style={{
+                fontWeight: 600,
+                fontVariantNumeric: 'tabular-nums',
+                color: credits
+                  ? themeTokens.textPrimary
+                  : themeTokens.textTertiary,
+              }}
+            >
+              {creditsLoading ? '...' : creditsBadgeText}
+            </span>
+          </div>
 
           {/* Theme Switcher */}
           <Tooltip title={isDark ? '切换为浅色主题' : '切换为深色主题'}>
@@ -914,11 +922,23 @@ export function PlatformLayout({
 
       {/* ─── Full-Width Content Viewport ───────────────────────────────────── */}
       <Content
-        style={{
-          padding: '20px 24px 28px',
-          background: themeTokens.bg,
-          minHeight: 'calc(100vh - 56px)',
-        }}
+        style={
+          isCockpitRoute
+            ? {
+                padding: '12px 16px',
+                background: themeTokens.bg,
+                height: 'calc(100vh - 56px)',
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+                minHeight: 0,
+              }
+            : {
+                padding: '20px 24px 28px',
+                background: themeTokens.bg,
+                minHeight: 'calc(100vh - 56px)',
+              }
+        }
       >
         {children}
       </Content>

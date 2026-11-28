@@ -44,11 +44,14 @@ import {
   CloseOutlined,
   SendOutlined,
   PartitionOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '@openarp/client';
 import {
   fetchDualGraph,
+  approveDecision,
   PERSONA_CHANGE_EVENT,
   getActivePersona,
 } from '../services/fusionApi';
@@ -517,10 +520,26 @@ export function DualGraphMeshPage() {
   });
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [whatIfOpen, setWhatIfOpen] = useState<boolean>(true);
+  const [whatIfOpen, setWhatIfOpen] = useState<boolean>(false);
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 992 : true,
+  );
+  const [isNarrowScreen, setIsNarrowScreen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 992 : false,
+  );
   const [selectedDecisionId, setSelectedDecisionId] = useState<string | undefined>(undefined);
   const [sensitivityPct, setSensitivityPct] = useState<number>(20);
   const [selectedOptionKey, setSelectedOptionKey] = useState<string | undefined>(undefined);
+  const [approving, setApproving] = useState<boolean>(false);
+
+  useEffect(() => {
+    const onResize = () => {
+      const narrow = window.innerWidth < 992;
+      setIsNarrowScreen(narrow);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const loadGraph = useCallback(async () => {
     setLoading(true);
@@ -867,50 +886,95 @@ export function DualGraphMeshPage() {
     });
   };
 
+  const handleApproveDecision = async () => {
+    if (!activeDecision) return;
+    const targetId = activeDecision.decisionId || activeDecision.id;
+    const optionId =
+      selectedOptionKey ||
+      activeDecision.options?.[0]?.key ||
+      activeDecision.options?.[0]?.id ||
+      'default';
+    setApproving(true);
+    try {
+      const res = await approveDecision(targetId, {
+        selectedOptionId: optionId,
+        sliderValue: sensitivityPct,
+        channel: 'web',
+      });
+      const hash = res?.data?.provenanceHash;
+      message.success(
+        hash
+          ? `决策已批准执行 (存证哈希: ${hash.slice(0, 12)}...)`
+          : '决策已批准执行，已写入 Outbox 队列',
+      );
+      await loadGraph();
+    } catch (err: any) {
+      message.error(err?.message || '批准执行失败，请重试');
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  // Real derived KPI metrics for Floating KPI Capsule
+  const configuredExternalCount =
+    summary.configuredSources ?? externalNodes.filter((n) => n.status !== 'unconfigured').length;
+  const totalExternalCount = summary.totalExternalSources ?? externalNodes.length;
+  const totalInternalCount = summary.totalInternalModels ?? internalNodes.length;
+  const pendingDecisionsCount =
+    summary.pendingDecisions ?? pnlNodes.filter((p) => p.status === 'pending').length;
+  const totalExposureValue = summary.totalPnlExposure ?? summary.estimatedRiskExposure;
+  const highRiskNodesCount =
+    externalNodes.filter((n) => n.severity === 'critical' || n.severity === 'high').length +
+    pnlNodes.filter((n) => n.severity === 'critical' || n.severity === 'high').length;
+
+  const isDecisionPending = !activeDecision?.status || activeDecision.status === 'pending';
+
   return (
     <div
       style={{
-        minHeight: 'calc(100vh - 104px)',
+        height: 'calc(100vh - 96px)',
+        minHeight: 620,
         display: 'flex',
         flexDirection: 'column',
-        gap: 14,
+        gap: 10,
         color: 'var(--openarp-text-primary)',
       }}
     >
-      {/* ─── Header Bar ──────────────────────────────────────────────────── */}
+      {/* ─── 1. Compact 40px Context Bar ────────────────────────────────── */}
       <div
         style={{
+          minHeight: 40,
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: 12,
+          gap: 8,
+          padding: '4px 12px',
+          background: 'var(--openarp-surface)',
+          border: '1px solid var(--openarp-border)',
+          borderRadius: 8,
         }}
       >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <Title level={4} style={{ margin: 0, color: 'var(--openarp-text-primary)' }}>
-              双图谱因果空间画布 (Dual-Graph Causal Mesh)
-            </Title>
-            <Tag color="blue" style={{ margin: 0, borderRadius: 4 }}>
-              外部信号 × 内部本体 × P&L 裁决
-            </Tag>
-            <Tag color="purple" style={{ margin: 0, borderRadius: 4, textTransform: 'uppercase' }}>
-              Persona: {activePersona}
-            </Tag>
-            {summary.lastUpdated && (
-              <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>
-                更新于: {summary.lastUpdated}
-              </Text>
-            )}
-          </div>
-          <Text style={{ fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
-            实时映射外部世界动态信号、企业内部 MDL 实体图谱与待裁决财务敞口的因果传导链
-          </Text>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <Title level={5} style={{ margin: 0, fontSize: 15, color: 'var(--openarp-text-primary)' }}>
+            双图谱因果空间画布
+          </Title>
+          <Tag color="blue" style={{ margin: 0, borderRadius: 4, fontSize: 11 }}>
+            外部信号 × 内部本体 × P&amp;L 裁决
+          </Tag>
+          <Tag color="purple" style={{ margin: 0, borderRadius: 4, fontSize: 11, textTransform: 'uppercase' }}>
+            Persona: {activePersona}
+          </Tag>
+          {summary.lastUpdated && (
+            <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>
+              更新于: {summary.lastUpdated}
+            </Text>
+          )}
         </div>
 
-        <Space wrap>
+        <Space size={6} wrap>
           <Button
+            size="small"
             icon={<SettingOutlined />}
             onClick={() => navigate('/admin/data-sources')}
             style={{ borderRadius: 6 }}
@@ -918,6 +982,7 @@ export function DualGraphMeshPage() {
             数据源连接器
           </Button>
           <Button
+            size="small"
             icon={<SlidersOutlined />}
             type={whatIfOpen ? 'primary' : 'default'}
             ghost={whatIfOpen}
@@ -927,6 +992,7 @@ export function DualGraphMeshPage() {
             What-If 压力测试
           </Button>
           <Button
+            size="small"
             icon={<ReloadOutlined />}
             loading={loading}
             onClick={loadGraph}
@@ -934,86 +1000,21 @@ export function DualGraphMeshPage() {
           >
             刷新图谱
           </Button>
+          <Tooltip title={drawerOpen ? '收起决策抽屉' : '展开决策抽屉'}>
+            <Button
+              size="small"
+              icon={drawerOpen ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />}
+              type={drawerOpen ? 'default' : 'primary'}
+              onClick={() => setDrawerOpen((v) => !v)}
+              style={{ borderRadius: 6 }}
+            >
+              {isNarrowScreen ? '决策抽屉' : undefined}
+            </Button>
+          </Tooltip>
         </Space>
       </div>
 
-      {/* ─── Real System Connection Status Strip ─────────────────────────── */}
-      <Row gutter={[12, 12]}>
-        <Col xs={12} sm={6}>
-          <div
-            style={{
-              background: 'var(--openarp-surface)',
-              border: '1px solid var(--openarp-border)',
-              borderRadius: 8,
-              padding: '10px 14px',
-            }}
-          >
-            <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>外部动态信号源</Text>
-            <div style={{ fontSize: 18, fontWeight: 700, marginTop: 2 }}>
-              {summary.configuredSources ?? externalNodes.filter((n) => n.status !== 'unconfigured').length}
-              <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--openarp-text-tertiary)', marginLeft: 4 }}>
-                / {summary.totalExternalSources ?? externalNodes.length} 已接入
-              </span>
-            </div>
-          </div>
-        </Col>
-        <Col xs={12} sm={6}>
-          <div
-            style={{
-              background: 'var(--openarp-surface)',
-              border: '1px solid var(--openarp-border)',
-              borderRadius: 8,
-              padding: '10px 14px',
-            }}
-          >
-            <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>内部 ERP 本体节点</Text>
-            <div style={{ fontSize: 18, fontWeight: 700, marginTop: 2, color: '#6366f1' }}>
-              {summary.totalInternalModels ?? internalNodes.length}
-              <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--openarp-text-tertiary)', marginLeft: 4 }}>
-                MDL 实体
-              </span>
-            </div>
-          </div>
-        </Col>
-        <Col xs={12} sm={6}>
-          <div
-            style={{
-              background: 'var(--openarp-surface)',
-              border: '1px solid var(--openarp-border)',
-              borderRadius: 8,
-              padding: '10px 14px',
-            }}
-          >
-            <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>待裁决 P&L 动作</Text>
-            <div style={{ fontSize: 18, fontWeight: 700, marginTop: 2, color: '#f59e0b' }}>
-              {summary.pendingDecisions ?? pnlNodes.filter((p) => p.status === 'pending').length}
-              <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--openarp-text-tertiary)', marginLeft: 4 }}>
-                / {summary.totalDecisions ?? pnlNodes.length} 决策
-              </span>
-            </div>
-          </div>
-        </Col>
-        <Col xs={12} sm={6}>
-          <div
-            style={{
-              background: 'var(--openarp-surface)',
-              border: '1px solid var(--openarp-border)',
-              borderRadius: 8,
-              padding: '10px 14px',
-            }}
-          >
-            <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>总 P&L 风险敞口</Text>
-            <div style={{ fontSize: 18, fontWeight: 700, marginTop: 2, color: '#ef4444' }}>
-              {formatCurrency(
-                summary.totalPnlExposure ?? summary.estimatedRiskExposure,
-                summary.currency || '¥',
-              )}
-            </div>
-          </div>
-        </Col>
-      </Row>
-
-      {/* ─── Unconfigured / Missing Data Guidance Banners ────────────────── */}
+      {/* ─── Error / Unconfigured Alerts ────────────────────────────────── */}
       {error && (
         <Alert
           type="error"
@@ -1036,8 +1037,8 @@ export function DualGraphMeshPage() {
           message="外部动态世界信号连接器尚未配置"
           description={
             externalNodes.length === 0
-              ? '当前系统尚未接入外部数据源（如大宗商品行情、物流跟踪、汇率/宏调 Webhook）。接入后将自动在左列映射外部信号到企业内部本体与 P&L 敞口。'
-              : `检测到 ${externalNodes.length} 个外部连接器处于 unconfigured 待接入状态，请先完成连接器凭据与订阅配置。`
+              ? '当前系统尚未接入外部数据源（如大宗商品行情、物流跟踪、汇率/宏调 Webhook）。'
+              : `检测到 ${externalNodes.length} 个外部连接器处于 unconfigured 待接入状态，请先完成连接器配置。`
           }
           action={
             <Button
@@ -1052,302 +1053,461 @@ export function DualGraphMeshPage() {
         />
       )}
 
-      {/* ─── Main Canvas + Right What-If Stress Test Drawer ─────────────── */}
-      <Row gutter={[14, 14]} style={{ flex: 1, minHeight: 560 }}>
-        <Col xs={24} lg={whatIfOpen ? 16 : 24} xl={whatIfOpen ? 17 : 24}>
+      {/* ─── 2. 68% : 32% Asymmetric Command-Center Split Workspace ─────── */}
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: isNarrowScreen ? 'column' : 'row',
+          gap: 12,
+        }}
+      >
+        {/* ─── Left (~68%): Full-Height ReactFlow Canvas + Floating KPI Capsule ─── */}
+        <div
+          style={{
+            flex: '1 1 68%',
+            minWidth: 0,
+            minHeight: isNarrowScreen ? 460 : 0,
+            background: 'var(--openarp-surface)',
+            border: '1px solid var(--openarp-border)',
+            borderRadius: 10,
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            position: 'relative',
+          }}
+        >
+          {/* Three-Column Causal Axis Header */}
           <div
             style={{
-              height: '100%',
-              minHeight: 560,
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr 1fr',
+              gap: 8,
+              padding: '8px 16px',
+              background: 'var(--openarp-surface-secondary)',
+              borderBottom: '1px solid var(--openarp-border)',
+              fontSize: 12,
+              fontWeight: 600,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#0ea5e9' }}>
+              <ApiOutlined />
+              <span>① 外部动态世界信号 ({externalNodes.length})</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#6366f1' }}>
+              <DatabaseOutlined />
+              <span>② 企业内部 ERP 本体 ({internalNodes.length})</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#f59e0b' }}>
+              <FundProjectionScreenOutlined />
+              <span>③ P&amp;L 风险与待裁决 ({pnlNodes.length})</span>
+            </div>
+          </div>
+
+          {/* Canvas Body */}
+          <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
+            {/* Floating KPI Capsule inside Canvas (Top-Left) */}
+            <div
+              style={{
+                position: 'absolute',
+                top: 12,
+                left: 12,
+                zIndex: 10,
+                display: 'flex',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 14,
+                padding: '7px 14px',
+                borderRadius: 10,
+                background: isDark ? 'rgba(24, 24, 27, 0.82)' : 'rgba(255, 255, 255, 0.88)',
+                backdropFilter: 'blur(10px)',
+                border: '1px solid var(--openarp-border)',
+                boxShadow: isDark
+                  ? '0 4px 16px rgba(0, 0, 0, 0.35)'
+                  : '0 4px 16px rgba(15, 23, 42, 0.08)',
+                pointerEvents: 'auto',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 10, color: 'var(--openarp-text-tertiary)' }}>外部动态信号源</div>
+                <div style={{ fontSize: 13, fontWeight: 700, fontFamily: 'monospace' }}>
+                  {configuredExternalCount}
+                  <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--openarp-text-tertiary)' }}>
+                    /{totalExternalCount}
+                  </span>
+                </div>
+              </div>
+              <Divider type="vertical" style={{ height: 22, margin: 0 }} />
+              <div>
+                <div style={{ fontSize: 10, color: 'var(--openarp-text-tertiary)' }}>内部本体模型</div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#6366f1', fontFamily: 'monospace' }}>
+                  {totalInternalCount}
+                </div>
+              </div>
+              <Divider type="vertical" style={{ height: 22, margin: 0 }} />
+              <div>
+                <div style={{ fontSize: 10, color: 'var(--openarp-text-tertiary)' }}>
+                  待裁决风险敞口 ({pendingDecisionsCount})
+                </div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#ef4444', fontFamily: 'monospace' }}>
+                  {formatCurrency(totalExposureValue, summary.currency || '¥')}
+                </div>
+              </div>
+              <Divider type="vertical" style={{ height: 22, margin: 0 }} />
+              <div>
+                <div style={{ fontSize: 10, color: 'var(--openarp-text-tertiary)' }}>高危信号节点</div>
+                <div
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 700,
+                    fontFamily: 'monospace',
+                    color: highRiskNodesCount > 0 ? '#f59e0b' : 'var(--openarp-text-primary)',
+                  }}
+                >
+                  {highRiskNodesCount}
+                </div>
+              </div>
+            </div>
+
+            {loading ? (
+              <div
+                style={{
+                  height: '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 12,
+                }}
+              >
+                <Spin size="large" />
+                <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>
+                  正在从后端实时加载双图谱因果拓扑...
+                </Text>
+              </div>
+            ) : !hasAnyNodes ? (
+              <div
+                style={{
+                  height: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: 32,
+                }}
+              >
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description={
+                    <div style={{ maxWidth: 420 }}>
+                      <Text strong style={{ display: 'block', marginBottom: 6, color: 'var(--openarp-text-primary)' }}>
+                        未接入外部数据源 / 暂无决策节点
+                      </Text>
+                      <Text style={{ fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
+                        当前数据库中暂无可映射的外部信号源、MDL 领域模型或待裁决决策记录。请先配置外部连接器或在蓝图编译器中同步数据库 Schema。
+                      </Text>
+                    </div>
+                  }
+                >
+                  <Space wrap>
+                    <Button
+                      type="primary"
+                      icon={<ApiOutlined />}
+                      onClick={() => navigate('/admin/data-sources')}
+                    >
+                      前往配置连接器
+                    </Button>
+                    <Button
+                      icon={<PartitionOutlined />}
+                      onClick={() => navigate('/admin/blueprints')}
+                    >
+                      前往同步 MDL 蓝图
+                    </Button>
+                    <Button
+                      icon={<ThunderboltOutlined />}
+                      onClick={() => navigate('/admin/dashboard')}
+                    >
+                      前往决策简报流
+                    </Button>
+                  </Space>
+                </Empty>
+              </div>
+            ) : (
+              <ReactFlow
+                nodes={flowNodes}
+                edges={flowEdges}
+                nodeTypes={nodeTypes}
+                fitView
+                fitViewOptions={{ padding: 0.22 }}
+                onNodeClick={(_, node) => {
+                  setSelectedNodeId((prev) => (prev === node.id ? null : node.id));
+                  if (!drawerOpen) setDrawerOpen(true);
+                }}
+                onPaneClick={() => setSelectedNodeId(null)}
+                proOptions={{ hideAttribution: true }}
+              >
+                <Background color={isDark ? '#27272a' : '#e4e4e7'} gap={18} size={1} />
+                <Controls
+                  style={{
+                    background: 'var(--openarp-surface)',
+                    border: '1px solid var(--openarp-border)',
+                    borderRadius: 6,
+                  }}
+                />
+              </ReactFlow>
+            )}
+          </div>
+
+          {/* Collapsible What-If Stress Test Bar */}
+          {whatIfOpen && (
+            <div
+              style={{
+                padding: '10px 16px',
+                background: 'var(--openarp-surface-secondary)',
+                borderTop: '1px solid var(--openarp-border)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 16,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <SlidersOutlined style={{ color: '#f59e0b' }} />
+                <Text strong style={{ fontSize: 12 }}>
+                  What-If 外部波动冲击
+                </Text>
+                <Tag color={sensitivityPct > 0 ? 'volcano' : sensitivityPct < 0 ? 'green' : 'default'} style={{ margin: 0 }}>
+                  {sensitivityPct >= 0 ? `+${sensitivityPct}%` : `${sensitivityPct}%`}
+                </Tag>
+              </div>
+
+              <div style={{ flex: '1 1 220px', maxWidth: 340 }}>
+                <Slider
+                  min={-50}
+                  max={100}
+                  step={5}
+                  disabled={!whatIfAnalysis.canSimulate}
+                  value={sensitivityPct}
+                  onChange={(v) => setSensitivityPct(v)}
+                  style={{ margin: '4px 0' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 16, fontSize: 12, fontFamily: 'monospace' }}>
+                <span>
+                  <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>基准: </Text>
+                  <Text strong>{formatCurrency(whatIfAnalysis.baseExposure, whatIfAnalysis.currency)}</Text>
+                </span>
+                <span>
+                  <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>压力后: </Text>
+                  <Text
+                    strong
+                    style={{
+                      color:
+                        (whatIfAnalysis.marginalDelta ?? 0) > 0
+                          ? '#ef4444'
+                          : (whatIfAnalysis.marginalDelta ?? 0) < 0
+                          ? '#10b981'
+                          : 'var(--openarp-text-primary)',
+                    }}
+                  >
+                    {formatCurrency(whatIfAnalysis.stressedExposure, whatIfAnalysis.currency)}
+                  </Text>
+                </span>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<CloseOutlined />}
+                  onClick={() => setWhatIfOpen(false)}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Selected Node Causal Inspector Footer */}
+          {selectedFlowNode && (
+            <div
+              style={{
+                padding: '7px 14px',
+                background: 'var(--openarp-surface-secondary)',
+                borderTop: '1px solid var(--openarp-border)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <NodeIndexOutlined style={{ color: '#3b82f6' }} />
+                <Text strong style={{ fontSize: 12, color: 'var(--openarp-text-primary)' }}>
+                  已聚焦: {selectedFlowNode.data.title}
+                </Text>
+                <Tag style={{ margin: 0, fontSize: 11 }}>
+                  关联节点 {lineage ? lineage.connectedNodeIds.size - 1 : 0} 个 · 因果边{' '}
+                  {lineage ? lineage.connectedEdgeIds.size : 0} 条
+                </Tag>
+              </div>
+              <Button size="small" onClick={() => setSelectedNodeId(null)}>
+                清除高亮
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {/* ─── Right (~32%): Full-Height Agentic Decision Stream Panel ──── */}
+        {drawerOpen && (
+          <div
+            style={{
+              flex: isNarrowScreen ? '1 1 auto' : '0 0 32%',
+              minWidth: isNarrowScreen ? 0 : 340,
+              maxWidth: isNarrowScreen ? '100%' : 440,
+              height: isNarrowScreen ? 'auto' : '100%',
               background: 'var(--openarp-surface)',
               border: '1px solid var(--openarp-border)',
               borderRadius: 10,
               display: 'flex',
               flexDirection: 'column',
               overflow: 'hidden',
-              position: 'relative',
             }}
           >
-            {/* Three-Column Causal Axis Header */}
+            {/* Panel Header */}
             <div
               style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr 1fr',
-                gap: 8,
-                padding: '10px 16px',
+                padding: '10px 14px',
                 background: 'var(--openarp-surface-secondary)',
                 borderBottom: '1px solid var(--openarp-border)',
-                fontSize: 12,
-                fontWeight: 600,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#0ea5e9' }}>
-                <ApiOutlined />
-                <span>① 外部动态世界信号 ({externalNodes.length})</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#6366f1' }}>
-                <DatabaseOutlined />
-                <span>② 企业内部 ERP 本体 ({internalNodes.length})</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#f59e0b' }}>
-                <FundProjectionScreenOutlined />
-                <span>③ P&L 风险与待裁决 ({pnlNodes.length})</span>
-              </div>
+              <Space size={8}>
+                <ThunderboltOutlined style={{ color: '#f59e0b' }} />
+                <Text strong style={{ fontSize: 13, color: 'var(--openarp-text-primary)' }}>
+                  Agentic 决策简报与裁决流
+                </Text>
+              </Space>
+              <Tooltip title="收起面板">
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<CloseOutlined />}
+                  onClick={() => setDrawerOpen(false)}
+                />
+              </Tooltip>
             </div>
 
-            {/* Canvas Body */}
-            <div style={{ flex: 1, minHeight: 470, position: 'relative' }}>
-              {loading ? (
+            {/* Scrollable Body */}
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflowY: 'auto',
+                padding: 14,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 12,
+              }}
+            >
+              {/* Clicked Canvas Node Context Card */}
+              {selectedFlowNode && (
                 <div
                   style={{
-                    height: '100%',
-                    minHeight: 470,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 12,
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    background: isDark ? 'rgba(59,130,246,0.08)' : 'rgba(37,99,235,0.04)',
+                    border: '1px solid var(--openarp-primary)',
                   }}
                 >
-                  <Spin size="large" />
-                  <Text style={{ color: 'var(--openarp-text-secondary)', fontSize: 12 }}>
-                    正在从后端实时加载双图谱因果拓扑...
-                  </Text>
-                </div>
-              ) : !hasAnyNodes ? (
-                <div
-                  style={{
-                    height: '100%',
-                    minHeight: 470,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: 32,
-                  }}
-                >
-                  <Empty
-                    image={Empty.PRESENTED_IMAGE_SIMPLE}
-                    description={
-                      <div style={{ maxWidth: 420 }}>
-                        <Text strong style={{ display: 'block', marginBottom: 6, color: 'var(--openarp-text-primary)' }}>
-                          未接入外部数据源 / 暂无决策节点
-                        </Text>
-                        <Text style={{ fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
-                          当前数据库中暂无可映射的外部信号源、MDL 领域模型或待裁决决策记录。请先配置外部连接器或在蓝图编译器中同步数据库 Schema。
-                        </Text>
-                      </div>
-                    }
-                  >
-                    <Space wrap>
-                      <Button
-                        type="primary"
-                        icon={<ApiOutlined />}
-                        onClick={() => navigate('/admin/data-sources')}
-                      >
-                        前往配置连接器
-                      </Button>
-                      <Button
-                        icon={<PartitionOutlined />}
-                        onClick={() => navigate('/admin/blueprints')}
-                      >
-                        前往同步 MDL 蓝图
-                      </Button>
-                      <Button
-                        icon={<ThunderboltOutlined />}
-                        onClick={() => navigate('/admin/dashboard')}
-                      >
-                        前往决策简报流
-                      </Button>
-                    </Space>
-                  </Empty>
-                </div>
-              ) : (
-                <ReactFlow
-                  nodes={flowNodes}
-                  edges={flowEdges}
-                  nodeTypes={nodeTypes}
-                  fitView
-                  fitViewOptions={{ padding: 0.18 }}
-                  onNodeClick={(_, node) => {
-                    setSelectedNodeId((prev) => (prev === node.id ? null : node.id));
-                  }}
-                  onPaneClick={() => setSelectedNodeId(null)}
-                  proOptions={{ hideAttribution: true }}
-                >
-                  <Background
-                    color={isDark ? '#27272a' : '#e4e4e7'}
-                    gap={18}
-                    size={1}
-                  />
-                  <Controls
-                    style={{
-                      background: 'var(--openarp-surface)',
-                      border: '1px solid var(--openarp-border)',
-                      borderRadius: 6,
-                    }}
-                  />
-                </ReactFlow>
-              )}
-            </div>
-
-            {/* Selected Node Causal Inspector Footer */}
-            {selectedFlowNode && (
-              <div
-                style={{
-                  padding: '10px 16px',
-                  background: 'var(--openarp-surface-secondary)',
-                  borderTop: '1px solid var(--openarp-border)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: 10,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <NodeIndexOutlined style={{ color: '#3b82f6' }} />
-                  <Text strong style={{ fontSize: 12, color: 'var(--openarp-text-primary)' }}>
-                    已选中节点: {selectedFlowNode.data.title}
-                  </Text>
-                  <Tag style={{ margin: 0, fontSize: 11 }}>
-                    关联节点 {lineage ? lineage.connectedNodeIds.size - 1 : 0} 个 · 因果边{' '}
-                    {lineage ? lineage.connectedEdgeIds.size : 0} 条
-                  </Tag>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <Text strong style={{ fontSize: 12, color: 'var(--openarp-text-primary)' }}>
+                      选中节点: {selectedFlowNode.data.title}
+                    </Text>
+                    <Tag color="blue" style={{ margin: 0, fontSize: 10 }}>
+                      {selectedFlowNode.data.layer.toUpperCase()}
+                    </Tag>
+                  </div>
+                  {selectedFlowNode.data.description && (
+                    <Paragraph
+                      ellipsis={{ rows: 2 }}
+                      style={{ fontSize: 11, color: 'var(--openarp-text-secondary)', margin: '4px 0 6px' }}
+                    >
+                      {selectedFlowNode.data.description}
+                    </Paragraph>
+                  )}
+                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 11 }}>
+                    {selectedFlowNode.data.metrics.map((m, i) => (
+                      <span key={i}>
+                        <Text style={{ color: 'var(--openarp-text-tertiary)' }}>{m.label}: </Text>
+                        <Text strong style={{ fontFamily: 'monospace' }}>{m.value}</Text>
+                      </span>
+                    ))}
+                  </div>
                   {selectedFlowNode.data.status === 'unconfigured' && (
                     <Button
                       size="small"
                       type="link"
                       onClick={() => navigate('/admin/data-sources')}
-                      style={{ padding: 0, fontSize: 12 }}
+                      style={{ padding: 0, marginTop: 4, fontSize: 11 }}
                     >
                       去配置此连接器 →
                     </Button>
                   )}
                 </div>
+              )}
 
-                <Space>
-                  <Button size="small" onClick={() => setSelectedNodeId(null)}>
-                    清除高亮
-                  </Button>
-                  <Button
-                    size="small"
-                    type="primary"
-                    icon={<ArrowRightOutlined />}
-                    onClick={() => handleJumpToCockpit(false)}
-                  >
-                    前往决策简报流处理
-                  </Button>
-                </Space>
-              </div>
-            )}
-          </div>
-        </Col>
-
-        {/* ─── Right What-If Stress Test Drawer ──────────────────────────── */}
-        {whatIfOpen && (
-          <Col xs={24} lg={8} xl={7}>
-            <div
-              style={{
-                height: '100%',
-                minHeight: 560,
-                background: 'var(--openarp-surface)',
-                border: '1px solid var(--openarp-border)',
-                borderRadius: 10,
-                display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden',
-              }}
-            >
-              {/* Drawer Header */}
-              <div
-                style={{
-                  padding: '12px 16px',
-                  background: 'var(--openarp-surface-secondary)',
-                  borderBottom: '1px solid var(--openarp-border)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <Space size={8}>
-                  <SlidersOutlined style={{ color: '#f59e0b' }} />
-                  <Text strong style={{ fontSize: 13, color: 'var(--openarp-text-primary)' }}>
-                    What-If 压力测试抽屉
-                  </Text>
-                </Space>
-                <Tooltip title="收起抽屉">
-                  <Button
-                    type="text"
-                    size="small"
-                    icon={<CloseOutlined />}
-                    onClick={() => setWhatIfOpen(false)}
+              {!hasDecisions ? (
+                <div
+                  style={{
+                    flex: 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'center',
+                    gap: 12,
+                  }}
+                >
+                  <Alert
+                    type="info"
+                    showIcon
+                    icon={<ExclamationCircleOutlined />}
+                    message="暂无待裁决 P&L 节点"
+                    description="当前系统中尚无 arp_decisions 待裁决记录。可前往决策简报台触发 AI Agent 推演。"
                   />
-                </Tooltip>
-              </div>
-
-              {/* Drawer Content */}
-              <div style={{ flex: 1, padding: 16, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {!hasDecisions ? (
-                  <div
-                    style={{
-                      flex: 1,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'center',
-                      gap: 14,
-                    }}
+                  <Button
+                    type="primary"
+                    icon={<ThunderboltOutlined />}
+                    block
+                    onClick={() => navigate('/admin/dashboard')}
                   >
-                    <Alert
-                      type="info"
-                      showIcon
-                      icon={<ExclamationCircleOutlined />}
-                      message="暂无决策推演数据"
-                      description="当前系统尚未生成 arp_decisions 待裁决节点。What-If 敏感度滑块已禁用，请先前往决策简报流创建决策推演。"
-                    />
-                    <div
-                      style={{
-                        padding: 12,
-                        borderRadius: 8,
-                        border: '1px dashed var(--openarp-border)',
-                        opacity: 0.55,
+                    前往决策简报台
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  {/* Target Decision Selector */}
+                  <div>
+                    <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)', display: 'block', marginBottom: 4 }}>
+                      当前聚焦裁决 ({pnlNodes.length})
+                    </Text>
+                    <Select
+                      size="small"
+                      style={{ width: '100%' }}
+                      value={activeDecision?.id}
+                      onChange={(val) => {
+                        setSelectedDecisionId(val);
+                        setSelectedNodeId(val);
                       }}
-                    >
-                      <Text style={{ fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
-                        外部冲击敏感度滑块 (已禁用)
-                      </Text>
-                      <Slider disabled value={0} min={-50} max={100} />
-                    </div>
-                    <Button
-                      type="primary"
-                      icon={<ThunderboltOutlined />}
-                      block
-                      onClick={() => navigate('/admin/dashboard')}
-                    >
-                      前往决策简报流创建决策推演
-                    </Button>
+                      options={pnlNodes.map((p) => ({
+                        value: p.id,
+                        label: `${p.title || p.label || p.name || p.id} (${p.status || 'pending'})`,
+                      }))}
+                    />
                   </div>
-                ) : (
-                  <>
-                    {/* Target Decision Selector */}
-                    <div>
-                      <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)', display: 'block', marginBottom: 6 }}>
-                        目标裁决节点 (来自 arp_decisions)
-                      </Text>
-                      <Select
-                        style={{ width: '100%' }}
-                        value={activeDecision?.id}
-                        onChange={(val) => {
-                          setSelectedDecisionId(val);
-                          setSelectedNodeId(val);
-                        }}
-                        options={pnlNodes.map((p) => ({
-                          value: p.id,
-                          label: `${p.title || p.label || p.name || p.id} (${p.status || 'pending'})`,
-                        }))}
-                      />
-                    </div>
 
-                    {/* Baseline & Stressed Exposure Summary */}
+                  {/* Active Decision Risk Exposure Summary */}
+                  {activeDecision && (
                     <div
                       style={{
                         background: 'var(--openarp-surface-secondary)',
@@ -1356,18 +1516,45 @@ export function DualGraphMeshPage() {
                         padding: 12,
                       }}
                     >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                        <Tag
+                          color={
+                            activeDecision.status === 'approved' || activeDecision.status === 'executed'
+                              ? 'green'
+                              : 'gold'
+                          }
+                          style={{ margin: 0, fontSize: 10 }}
+                        >
+                          {activeDecision.status || 'pending'}
+                        </Tag>
+                        {typeof activeDecision.confidence === 'number' && (
+                          <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)', fontFamily: 'monospace' }}>
+                            置信度 {(activeDecision.confidence * 100).toFixed(0)}%
+                          </Text>
+                        )}
+                      </div>
+                      {activeDecision.summary && (
+                        <Paragraph
+                          ellipsis={{ rows: 3 }}
+                          style={{ fontSize: 11, color: 'var(--openarp-text-secondary)', margin: '0 0 8px' }}
+                        >
+                          {activeDecision.summary}
+                        </Paragraph>
+                      )}
                       <Row gutter={[8, 8]}>
                         <Col span={12}>
-                          <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>基准 P&L 敞口</Text>
-                          <div style={{ fontSize: 15, fontWeight: 700, fontFamily: 'monospace' }}>
+                          <Text style={{ fontSize: 10, color: 'var(--openarp-text-tertiary)' }}>基准 P&amp;L 敞口</Text>
+                          <div style={{ fontSize: 14, fontWeight: 700, fontFamily: 'monospace' }}>
                             {formatCurrency(whatIfAnalysis.baseExposure, whatIfAnalysis.currency)}
                           </div>
                         </Col>
                         <Col span={12}>
-                          <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>压力测试后敞口</Text>
+                          <Text style={{ fontSize: 10, color: 'var(--openarp-text-tertiary)' }}>
+                            压力后 ({sensitivityPct >= 0 ? `+${sensitivityPct}%` : `${sensitivityPct}%`})
+                          </Text>
                           <div
                             style={{
-                              fontSize: 15,
+                              fontSize: 14,
                               fontWeight: 700,
                               fontFamily: 'monospace',
                               color:
@@ -1382,167 +1569,114 @@ export function DualGraphMeshPage() {
                           </div>
                         </Col>
                       </Row>
-                      {typeof whatIfAnalysis.marginalDelta === 'number' && (
-                        <div
-                          style={{
-                            marginTop: 8,
-                            paddingTop: 8,
-                            borderTop: '1px solid var(--openarp-border-subtle)',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            fontSize: 12,
-                          }}
-                        >
-                          <Text style={{ color: 'var(--openarp-text-secondary)' }}>边际增量影响</Text>
-                          <Text
-                            strong
-                            style={{
-                              fontFamily: 'monospace',
-                              color: whatIfAnalysis.marginalDelta >= 0 ? '#ef4444' : '#10b981',
-                            }}
-                          >
-                            {whatIfAnalysis.marginalDelta >= 0 ? '+' : ''}
-                            {formatCurrency(whatIfAnalysis.marginalDelta, whatIfAnalysis.currency)}
-                          </Text>
-                        </div>
-                      )}
                     </div>
+                  )}
 
-                    {/* Sensitivity Slider */}
-                    <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                        <Text strong style={{ fontSize: 12 }}>
-                          外部波动敏感度冲击
-                        </Text>
-                        <Tag color={sensitivityPct > 0 ? 'volcano' : sensitivityPct < 0 ? 'green' : 'default'} style={{ margin: 0 }}>
-                          {sensitivityPct >= 0 ? `+${sensitivityPct}%` : `${sensitivityPct}%`}
-                        </Tag>
-                      </div>
-                      <Slider
-                        min={-50}
-                        max={100}
-                        step={5}
-                        disabled={!whatIfAnalysis.canSimulate}
-                        value={sensitivityPct}
-                        onChange={(v) => setSensitivityPct(v)}
-                        marks={{
-                          [-50]: '-50%',
-                          0: '0%',
-                          50: '+50%',
-                          100: '+100%',
-                        }}
+                  {/* Scenario Options Comparison */}
+                  <div style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)', display: 'block', marginBottom: 6 }}>
+                      候选对冲与执行方案 ({whatIfAnalysis.options.length})
+                    </Text>
+                    {whatIfAnalysis.options.length === 0 ? (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        message="该决策暂无预设对冲选项"
+                        description="可直接前往决策简报台由 AI Agent 生成备选方案。"
                       />
-                    </div>
-
-                    <Divider style={{ margin: '4px 0' }} />
-
-                    {/* Decision Options Marginal Impact */}
-                    <div style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)', display: 'block', marginBottom: 8 }}>
-                        候选决策方案边际对冲效果 ({whatIfAnalysis.options.length})
-                      </Text>
-
-                      {whatIfAnalysis.options.length === 0 ? (
-                        <Alert
-                          type="warning"
-                          showIcon
-                          message="该决策暂无预设对冲选项"
-                          description="可直接前往决策简报流由 AI Agent 生成备选执行方案。"
-                        />
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                          {whatIfAnalysis.options.map((opt) => {
-                            const isPicked = selectedOptionKey === opt.key;
-                            return (
-                              <div
-                                key={opt.key}
-                                onClick={() => setSelectedOptionKey(opt.key)}
-                                style={{
-                                  padding: '10px 12px',
-                                  borderRadius: 8,
-                                  cursor: 'pointer',
-                                  background: isPicked
-                                    ? isDark
-                                      ? 'rgba(59,130,246,0.12)'
-                                      : 'rgba(37,99,235,0.06)'
-                                    : 'var(--openarp-surface-secondary)',
-                                  border: isPicked
-                                    ? '1.5px solid var(--openarp-primary)'
-                                    : '1px solid var(--openarp-border-subtle)',
-                                  transition: 'all 0.15s ease',
-                                }}
-                              >
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                                  <Text strong style={{ fontSize: 12, color: 'var(--openarp-text-primary)' }}>
-                                    {opt.title}
-                                  </Text>
-                                  {opt.recommended && (
-                                    <Tag color="green" style={{ margin: 0, fontSize: 10 }}>
-                                      推荐
-                                    </Tag>
-                                  )}
-                                </div>
-                                {opt.description && (
-                                  <Paragraph
-                                    ellipsis={{ rows: 2 }}
-                                    style={{ fontSize: 11, color: 'var(--openarp-text-secondary)', margin: '4px 0 6px' }}
-                                  >
-                                    {opt.description}
-                                  </Paragraph>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {whatIfAnalysis.options.map((opt) => {
+                          const isPicked = selectedOptionKey === opt.key;
+                          return (
+                            <div
+                              key={opt.key}
+                              onClick={() => setSelectedOptionKey(opt.key)}
+                              style={{
+                                padding: '9px 11px',
+                                borderRadius: 8,
+                                cursor: 'pointer',
+                                background: isPicked
+                                  ? isDark
+                                    ? 'rgba(59,130,246,0.12)'
+                                    : 'rgba(37,99,235,0.06)'
+                                  : 'var(--openarp-surface-secondary)',
+                                border: isPicked
+                                  ? '1.5px solid var(--openarp-primary)'
+                                  : '1px solid var(--openarp-border-subtle)',
+                                transition: 'all 0.15s ease',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                                <Text strong style={{ fontSize: 12, color: 'var(--openarp-text-primary)' }}>
+                                  {opt.title}
+                                </Text>
+                                {opt.recommended && (
+                                  <Tag color="green" style={{ margin: 0, fontSize: 10 }}>
+                                    推荐
+                                  </Tag>
                                 )}
-                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontFamily: 'monospace' }}>
-                                  <span style={{ color: 'var(--openarp-text-tertiary)' }}>
-                                    压力后方案收益/缓释:
-                                  </span>
-                                  <span style={{ fontWeight: 600, color: '#10b981' }}>
-                                    {typeof opt.adjustedImpact === 'number'
-                                      ? formatCurrency(opt.adjustedImpact, whatIfAnalysis.currency)
-                                      : '待评估'}
-                                  </span>
-                                </div>
                               </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* Drawer Footer Actions */}
-              {hasDecisions && (
-                <div
-                  style={{
-                    padding: '12px 16px',
-                    borderTop: '1px solid var(--openarp-border)',
-                    background: 'var(--openarp-surface-secondary)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                  }}
-                >
-                  <Button
-                    type="primary"
-                    icon={<SendOutlined />}
-                    block
-                    onClick={() => handleJumpToCockpit(true)}
-                  >
-                    一键推送推演并前往审批
-                  </Button>
-                  <Button
-                    icon={<ThunderboltOutlined />}
-                    block
-                    onClick={() => handleJumpToCockpit(false)}
-                  >
-                    前往决策简报流查看详情
-                  </Button>
-                </div>
+                              {opt.description && (
+                                <Paragraph
+                                  ellipsis={{ rows: 2 }}
+                                  style={{ fontSize: 11, color: 'var(--openarp-text-secondary)', margin: '4px 0 6px' }}
+                                >
+                                  {opt.description}
+                                </Paragraph>
+                              )}
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontFamily: 'monospace' }}>
+                                <span style={{ color: 'var(--openarp-text-tertiary)' }}>缓释/收益:</span>
+                                <span style={{ fontWeight: 600, color: '#10b981' }}>
+                                  {typeof opt.adjustedImpact === 'number'
+                                    ? formatCurrency(opt.adjustedImpact, whatIfAnalysis.currency)
+                                    : '待评估'}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
             </div>
-          </Col>
+
+            {/* Sticky Bottom Action Footer */}
+            {hasDecisions && (
+              <div
+                style={{
+                  padding: '10px 14px',
+                  borderTop: '1px solid var(--openarp-border)',
+                  background: 'var(--openarp-surface-secondary)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <Button
+                  type="primary"
+                  icon={<SendOutlined />}
+                  block
+                  loading={approving}
+                  disabled={!isDecisionPending}
+                  onClick={handleApproveDecision}
+                >
+                  {isDecisionPending ? '一键批准执行' : `已处理 (${activeDecision?.status})`}
+                </Button>
+                <Button
+                  icon={<ArrowRightOutlined />}
+                  block
+                  onClick={() => handleJumpToCockpit(false)}
+                >
+                  前往决策简报台
+                </Button>
+              </div>
+            )}
+          </div>
         )}
-      </Row>
+      </div>
     </div>
   );
 }

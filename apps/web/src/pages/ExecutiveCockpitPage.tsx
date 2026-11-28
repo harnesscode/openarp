@@ -6,7 +6,6 @@ import {
   Tag,
   Button,
   Space,
-  Card,
   Slider,
   Tabs,
   Empty,
@@ -18,7 +17,6 @@ import {
   Spin,
   Tooltip,
   Badge,
-  Divider,
   message,
 } from 'antd';
 import {
@@ -37,6 +35,10 @@ import {
   ExclamationCircleOutlined,
   RobotOutlined,
   CloudSyncOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  BranchesOutlined,
+  ClockCircleOutlined,
 } from '@ant-design/icons';
 import { useTheme } from '@openarp/client';
 import {
@@ -49,8 +51,9 @@ import {
   createDecision,
   approveDecision,
 } from '../services/fusionApi';
+import { MultiPathPnlChart } from '../components/MultiPathPnlChart';
 
-const { Title, Text, Paragraph } = Typography;
+const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
 
 const EMPLOYEE_FILTERS: Array<{ key: string; label: string }> = [
@@ -124,6 +127,7 @@ export function ExecutiveCockpitPage() {
   );
 
   // Left queue state
+  const [queueCollapsed, setQueueCollapsed] = useState<boolean>(false);
   const [employeeFilter, setEmployeeFilter] = useState<string>('all');
   const [decisions, setDecisions] = useState<DecisionBrief[]>([]);
   const [totalSavedCny, setTotalSavedCny] = useState<number>(0);
@@ -138,6 +142,9 @@ export function ExecutiveCockpitPage() {
   const [sliderValue, setSliderValue] = useState<number>(50);
   const [approving, setApproving] = useState<boolean>(false);
   const [imChannel, setImChannel] = useState<'feishu' | 'wecom'>('feishu');
+  const [approvalChannel, setApprovalChannel] = useState<
+    'web' | 'feishu' | 'wecom'
+  >('web');
 
   // Create simulation modal state
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -290,7 +297,6 @@ export function ExecutiveCockpitPage() {
           receipt.provenanceHash ? `${receipt.provenanceHash.slice(0, 14)}...` : '已生成'
         }`,
       );
-      // Reload to sync server totalSavedCny and latest state
       loadDecisions(employeeFilter, selectedDecision.id);
     } catch (err: any) {
       message.error(err?.message || '批准与凭证签发失败');
@@ -326,57 +332,126 @@ export function ExecutiveCockpitPage() {
   const sliderUnit = selectedDecision?.sliderConfig?.unit ?? '%';
   const sliderLabel =
     selectedDecision?.sliderConfig?.label || '人机协同参数微调';
+  const sliderDefault = selectedDecision?.sliderConfig?.defaultValue ?? 50;
+
+  // Normalized multiplier around 1.0 when slider is at defaultValue
+  const sliderMultiplier = useMemo(() => {
+    const span = Math.max(1, sliderMax - sliderMin);
+    return Number((1 + ((sliderValue - sliderDefault) / span) * 0.6).toFixed(3));
+  }, [sliderValue, sliderDefault, sliderMin, sliderMax]);
+
+  const baseOptionProfit =
+    selectedOption?.netProfitDeltaCny ?? selectedOption?.expectedMarginPreserved;
+  const projectedOptionProfit =
+    typeof baseOptionProfit === 'number'
+      ? Math.round(baseOptionProfit * sliderMultiplier)
+      : undefined;
+
+  // Guardrail summary for the horizontal escrow track
+  const guardrailSummary = useMemo(() => {
+    const tiers = selectedDecision?.guardrails?.tiers || [];
+    if (!tiers.length) {
+      return {
+        label: '待服务端校验',
+        color: 'default' as const,
+        hasBlock: false,
+      };
+    }
+    const hasBlock = tiers.some((t) => {
+      const s = (t.status || '').toLowerCase();
+      return s === 'block' || s === 'blocked' || s === 'deny' || s === 'denied';
+    });
+    const hasWarn = tiers.some((t) => {
+      const s = (t.status || '').toLowerCase();
+      return s === 'warn' || s === 'warning';
+    });
+    if (hasBlock) {
+      return { label: '触发护栏拦截', color: 'error' as const, hasBlock: true };
+    }
+    if (hasWarn) {
+      return {
+        label: `${tiers.length} 级校验 · 含预警`,
+        color: 'warning' as const,
+        hasBlock: false,
+      };
+    }
+    return {
+      label: `${tiers.length} 级护栏全部通过`,
+      color: 'success' as const,
+      hasBlock: false,
+    };
+  }, [selectedDecision]);
 
   const personaBadge = PERSONA_LABELS[activePersona];
 
   return (
-    <div style={{ minHeight: '100%' }}>
-      {/* ─── Top Action Stream Header ────────────────────────────────────── */}
+    <div
+      style={{
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 10,
+        minHeight: 0,
+      }}
+    >
+      {/* ─── 1. Compact 40px Context Bar ──────────────────────────────────── */}
       <div
         style={{
+          height: 40,
+          minHeight: 40,
           display: 'flex',
-          justifyContent: 'space-between',
           alignItems: 'center',
-          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          padding: '0 12px',
+          borderRadius: 8,
+          background: tokens.surface,
+          border: `1px solid ${tokens.border}`,
           gap: 12,
-          marginBottom: 16,
+          flexShrink: 0,
         }}
       >
-        <div>
-          <Space align="center" size={10} wrap>
-            <Title
-              level={4}
-              style={{
-                margin: 0,
-                fontWeight: 700,
-                color: tokens.textPrimary,
-                letterSpacing: '-0.02em',
-              }}
-            >
-              ⚡ 决策简报流 (Fusion Action Stream)
-            </Title>
-            <Tag
-              color={personaBadge.color}
-              icon={<SafetyCertificateOutlined />}
-              style={{ margin: 0, fontSize: 11 }}
-            >
-              当前 ABAC 视角: {personaBadge.label}
-            </Tag>
-          </Space>
-          <Text
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            minWidth: 0,
+          }}
+        >
+          <span
             style={{
-              display: 'block',
-              fontSize: 12.5,
-              color: tokens.textSecondary,
-              marginTop: 4,
+              fontSize: 14,
+              fontWeight: 700,
+              color: tokens.textPrimary,
+              letterSpacing: '-0.02em',
+              whiteSpace: 'nowrap',
             }}
           >
-            由数字员工实时感知异常并生成 3-选-1 损益方案，经过 5 级护栏与 ABAC 脱敏校验后签发 RFC 8785 不可篡改执行凭证。
-          </Text>
+            ⚡ 决策简报流
+          </span>
+          <Tag
+            color={personaBadge.color}
+            icon={<SafetyCertificateOutlined />}
+            style={{ margin: 0, fontSize: 11, lineHeight: '20px' }}
+          >
+            当前 ABAC 视角: {personaBadge.label}
+          </Tag>
+          <span
+            style={{
+              fontSize: 11.5,
+              color: '#10b981',
+              fontWeight: 600,
+              fontVariantNumeric: 'tabular-nums',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            累计挽回 ¥{totalSavedCny.toLocaleString()}
+          </span>
         </div>
 
-        <Space size={8} wrap>
+        <Space size={8} style={{ flexShrink: 0 }}>
           <Button
+            size="small"
             icon={<ReloadOutlined spin={loading} />}
             onClick={() => loadDecisions(employeeFilter)}
             disabled={loading}
@@ -384,6 +459,7 @@ export function ExecutiveCockpitPage() {
             刷新简报
           </Button>
           <Button
+            size="small"
             type="primary"
             icon={<PlusOutlined />}
             onClick={() => setIsCreateModalOpen(true)}
@@ -397,7 +473,7 @@ export function ExecutiveCockpitPage() {
         <Alert
           type="error"
           showIcon
-          style={{ marginBottom: 16 }}
+          style={{ flexShrink: 0 }}
           message="决策简报流加载失败"
           description={loadError}
           action={
@@ -411,44 +487,109 @@ export function ExecutiveCockpitPage() {
         />
       )}
 
-      {/* ─── Main Split Workspace: Left Queue + Right Immersive Workbench ─── */}
-      <Row gutter={[16, 16]} align="stretch">
-        {/* Left Queue */}
-        <Col xs={24} lg={8} xl={7}>
-          <Card
-            styles={{
-              body: {
-                padding: 14,
-                display: 'flex',
-                flexDirection: 'column',
-                height: '100%',
-                minHeight: 620,
-              },
-            }}
+      {/* ─── 2. Full-Viewport Split Workspace ─────────────────────────────── */}
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          gap: 12,
+        }}
+      >
+        {/* Left Decision Queue (Collapsible, 280px expanded / 44px collapsed) */}
+        {queueCollapsed ? (
+          <div
             style={{
+              width: 44,
+              flexShrink: 0,
               background: tokens.surface,
               border: `1px solid ${tokens.border}`,
               borderRadius: 10,
-              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              padding: '10px 0',
+              gap: 12,
             }}
           >
-            {/* Digital Employee Filter Pills */}
-            <div style={{ marginBottom: 12 }}>
+            <Tooltip title="展开决策队列" placement="right">
+              <Button
+                type="text"
+                size="small"
+                icon={<MenuUnfoldOutlined />}
+                onClick={() => setQueueCollapsed(false)}
+              />
+            </Tooltip>
+            <Badge count={decisions.length} size="small" color={tokens.primary} />
+            <div
+              style={{
+                writingMode: 'vertical-rl',
+                fontSize: 11.5,
+                fontWeight: 600,
+                color: tokens.textSecondary,
+                letterSpacing: '0.08em',
+                userSelect: 'none',
+              }}
+            >
+              决策简报队列
+            </div>
+          </div>
+        ) : (
+          <div
+            style={{
+              width: 280,
+              flexShrink: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              minHeight: 0,
+              background: tokens.surface,
+              border: `1px solid ${tokens.border}`,
+              borderRadius: 10,
+              overflow: 'hidden',
+            }}
+          >
+            {/* Queue Header + Collapse Toggle */}
+            <div
+              style={{
+                padding: '10px 12px 8px',
+                borderBottom: `1px solid ${tokens.borderSubtle}`,
+                flexShrink: 0,
+              }}
+            >
               <div
                 style={{
-                  fontSize: 11.5,
-                  fontWeight: 600,
-                  color: tokens.textSecondary,
-                  marginBottom: 8,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
+                  marginBottom: 8,
                 }}
               >
-                <span>数字员工筛选</span>
-                <span>{decisions.length} 条简报</span>
+                <Space size={6}>
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: tokens.textPrimary,
+                    }}
+                  >
+                    数字员工队列
+                  </span>
+                  <Tag style={{ margin: 0, fontSize: 10.5 }}>
+                    {decisions.length} 条
+                  </Tag>
+                </Space>
+                <Tooltip title="收起队列以最大化推演视口">
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<MenuFoldOutlined />}
+                    onClick={() => setQueueCollapsed(true)}
+                  />
+                </Tooltip>
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+
+              {/* Employee Filter Pills */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                 {EMPLOYEE_FILTERS.map((f) => {
                   const active = employeeFilter === f.key;
                   return (
@@ -458,9 +599,9 @@ export function ExecutiveCockpitPage() {
                       style={{
                         margin: 0,
                         cursor: 'pointer',
-                        padding: '3px 9px',
+                        padding: '2px 8px',
                         borderRadius: 999,
-                        fontSize: 11.5,
+                        fontSize: 11,
                         fontWeight: active ? 600 : 500,
                         background: active
                           ? tokens.primary
@@ -479,19 +620,16 @@ export function ExecutiveCockpitPage() {
               </div>
             </div>
 
-            <Divider
-              style={{ margin: '8px 0 12px', borderColor: tokens.borderSubtle }}
-            />
-
-            {/* Queue List */}
+            {/* Scrollable Decision List */}
             <div
               style={{
                 flex: 1,
+                minHeight: 0,
                 overflowY: 'auto',
+                padding: '8px 10px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 8,
-                paddingRight: 2,
+                gap: 7,
               }}
             >
               {loading ? (
@@ -501,10 +639,10 @@ export function ExecutiveCockpitPage() {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    padding: 40,
+                    padding: 32,
                   }}
                 >
-                  <Spin tip="正在拉取实时决策队列..." />
+                  <Spin tip="拉取实时队列..." />
                 </div>
               ) : decisions.length === 0 ? (
                 <div
@@ -514,23 +652,24 @@ export function ExecutiveCockpitPage() {
                     flexDirection: 'column',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    padding: '32px 12px',
+                    padding: '24px 10px',
                     textAlign: 'center',
                   }}
                 >
                   <Empty
                     image={Empty.PRESENTED_IMAGE_SIMPLE}
                     description={
-                      <span style={{ color: tokens.textSecondary, fontSize: 12.5 }}>
-                        暂无待处理的决策简报
+                      <span style={{ color: tokens.textSecondary, fontSize: 12 }}>
+                        暂无待处理决策简报
                       </span>
                     }
                   />
                   <Button
                     type="primary"
+                    size="small"
                     icon={<ThunderboltOutlined />}
                     onClick={() => setIsCreateModalOpen(true)}
-                    style={{ marginTop: 8 }}
+                    style={{ marginTop: 6 }}
                   >
                     发起 AI 决策推演
                   </Button>
@@ -549,12 +688,12 @@ export function ExecutiveCockpitPage() {
                       key={item.id}
                       onClick={() => setSelectedDecisionId(item.id)}
                       style={{
-                        padding: '11px 12px',
+                        padding: '9px 10px',
                         borderRadius: 8,
                         cursor: 'pointer',
                         background: isSelected
                           ? isDark
-                            ? 'rgba(59, 130, 246, 0.12)'
+                            ? 'rgba(59, 130, 246, 0.14)'
                             : '#eff6ff'
                           : tokens.surfaceSecondary,
                         border: `1px solid ${
@@ -568,44 +707,43 @@ export function ExecutiveCockpitPage() {
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
-                          gap: 6,
-                          marginBottom: 6,
+                          gap: 4,
+                          marginBottom: 4,
                         }}
                       >
-                        <Space size={4} wrap>
+                        <Space size={4}>
                           <Tag
                             color={getSeverityColor(item.severity)}
-                            style={{ margin: 0, fontSize: 10 }}
+                            style={{ margin: 0, fontSize: 10, lineHeight: '16px' }}
                           >
                             {item.severity || 'ALERT'}
                           </Tag>
                           <Tag
                             color={approved ? 'success' : 'processing'}
-                            style={{ margin: 0, fontSize: 10 }}
+                            style={{ margin: 0, fontSize: 10, lineHeight: '16px' }}
                           >
-                            {approved ? '已签发凭证' : '待批准'}
+                            {approved ? '已签发' : '待批准'}
                           </Tag>
                         </Space>
                         <Text
                           style={{
-                            fontSize: 12,
+                            fontSize: 11.5,
                             fontWeight: 700,
                             color: '#ef4444',
                             fontVariantNumeric: 'tabular-nums',
                           }}
                         >
-                          敞口 ¥
-                          {(Number(item.riskExposureCny) || 0).toLocaleString()}
+                          ¥{(Number(item.riskExposureCny) || 0).toLocaleString()}
                         </Text>
                       </div>
 
                       <div
                         style={{
-                          fontSize: 13,
+                          fontSize: 12.5,
                           fontWeight: 600,
                           color: tokens.textPrimary,
                           marginBottom: 4,
-                          lineHeight: 1.4,
+                          lineHeight: 1.35,
                         }}
                       >
                         {item.title}
@@ -616,7 +754,7 @@ export function ExecutiveCockpitPage() {
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
-                          fontSize: 11,
+                          fontSize: 10.5,
                           color: tokens.textSecondary,
                         }}
                       >
@@ -642,30 +780,29 @@ export function ExecutiveCockpitPage() {
             {/* Bottom Summary: meta.totalSavedCny */}
             <div
               style={{
-                marginTop: 12,
-                padding: '10px 12px',
-                borderRadius: 8,
-                background: isDark ? 'rgba(16, 185, 129, 0.08)' : '#f0fdf4',
-                border: `1px solid ${
+                padding: '8px 12px',
+                borderTop: `1px solid ${
                   isDark ? 'rgba(16, 185, 129, 0.25)' : '#bbf7d0'
                 }`,
+                background: isDark ? 'rgba(16, 185, 129, 0.08)' : '#f0fdf4',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
+                flexShrink: 0,
               }}
             >
               <span
                 style={{
-                  fontSize: 12,
+                  fontSize: 11.5,
                   fontWeight: 500,
                   color: tokens.textSecondary,
                 }}
               >
-                累计风控挽回损益 (Total Saved)
+                累计挽回损益
               </span>
               <span
                 style={{
-                  fontSize: 15,
+                  fontSize: 14,
                   fontWeight: 700,
                   color: '#10b981',
                   fontVariantNumeric: 'tabular-nums',
@@ -674,18 +811,26 @@ export function ExecutiveCockpitPage() {
                 ¥{totalSavedCny.toLocaleString()}
               </span>
             </div>
-          </Card>
-        </Col>
+          </div>
+        )}
 
-        {/* Right Immersive Decision Workbench */}
-        <Col xs={24} lg={16} xl={17}>
+        {/* Right Cause-and-Effect Cockpit */}
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
+          }}
+        >
           {!selectedDecision ? (
-            <Card
+            <div
               style={{
+                flex: 1,
                 background: tokens.surface,
                 border: `1px solid ${tokens.border}`,
                 borderRadius: 10,
-                minHeight: 620,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -711,56 +856,120 @@ export function ExecutiveCockpitPage() {
                   发起 AI 决策推演
                 </Button>
               </Empty>
-            </Card>
+            </div>
           ) : (
-            <Card
-              styles={{ body: { padding: 20 } }}
+            <div
               style={{
-                background: tokens.surface,
-                border: `1px solid ${tokens.border}`,
-                borderRadius: 10,
+                flex: 1,
+                minHeight: 0,
+                display: 'grid',
+                gridTemplateColumns: 'minmax(330px, 43%) minmax(0, 1fr)',
+                gap: 12,
               }}
             >
-              {/* Decision Brief Header */}
+              {/* ─── Left Sub-column: Intervention, Parameters & Guardrails ─── */}
               <div
                 style={{
                   display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'flex-start',
-                  flexWrap: 'wrap',
-                  gap: 12,
-                  marginBottom: 16,
+                  flexDirection: 'column',
+                  gap: 10,
+                  minHeight: 0,
+                  overflowY: 'auto',
+                  paddingRight: 2,
                 }}
               >
-                <div style={{ flex: 1, minWidth: 260 }}>
-                  <Space size={6} wrap style={{ marginBottom: 6 }}>
-                    <Tag color={getSeverityColor(selectedDecision.severity)}>
-                      {selectedDecision.severity || 'DECISION'}
-                    </Tag>
-                    <Tag color="blue" icon={<RobotOutlined />}>
-                      {selectedDecision.employeeName ||
-                        selectedDecision.employeeRole}
-                    </Tag>
-                    <Tag color={isApproved ? 'success' : 'gold'}>
-                      {isApproved ? '已批准执行' : '等待人类拍板'}
-                    </Tag>
-                  </Space>
-                  <Title
-                    level={4}
+                {/* Executive Summary Card */}
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    background: tokens.surface,
+                    border: `1px solid ${tokens.border}`,
+                    flexShrink: 0,
+                  }}
+                >
+                  <div
                     style={{
-                      margin: '0 0 6px',
-                      color: tokens.textPrimary,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                      gap: 10,
+                      marginBottom: 6,
+                    }}
+                  >
+                    <Space size={5} wrap>
+                      <Tag
+                        color={getSeverityColor(selectedDecision.severity)}
+                        style={{ margin: 0, fontSize: 10.5 }}
+                      >
+                        {selectedDecision.severity || 'DECISION'}
+                      </Tag>
+                      <Tag
+                        color="blue"
+                        icon={<RobotOutlined />}
+                        style={{ margin: 0, fontSize: 10.5 }}
+                      >
+                        {selectedDecision.employeeName ||
+                          selectedDecision.employeeRole}
+                      </Tag>
+                      <Tag
+                        color={isApproved ? 'success' : 'gold'}
+                        style={{ margin: 0, fontSize: 10.5 }}
+                      >
+                        {isApproved ? '已批准执行' : '待拍板'}
+                      </Tag>
+                    </Space>
+
+                    <div
+                      style={{
+                        textAlign: 'right',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: 10,
+                          color: tokens.textSecondary,
+                          lineHeight: 1.1,
+                        }}
+                      >
+                        风险敞口
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 15,
+                          fontWeight: 700,
+                          color: '#ef4444',
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
+                      >
+                        ¥
+                        {(
+                          Number(selectedDecision.riskExposureCny) || 0
+                        ).toLocaleString()}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: 14.5,
                       fontWeight: 700,
+                      color: tokens.textPrimary,
+                      lineHeight: 1.35,
+                      marginBottom: selectedDecision.summary ? 6 : 0,
                     }}
                   >
                     {selectedDecision.title}
-                  </Title>
+                  </div>
+
                   {selectedDecision.summary && (
                     <Paragraph
                       style={{
                         margin: 0,
-                        fontSize: 13,
+                        fontSize: 12,
                         color: tokens.textSecondary,
+                        lineHeight: 1.5,
                       }}
                     >
                       {selectedDecision.summary}
@@ -768,79 +977,731 @@ export function ExecutiveCockpitPage() {
                   )}
                 </div>
 
+                {/* Interactive Slider & Live Impact Card */}
                 <div
                   style={{
                     padding: '10px 14px',
-                    borderRadius: 8,
-                    background: tokens.surfaceSecondary,
+                    borderRadius: 10,
+                    background: tokens.surface,
                     border: `1px solid ${tokens.border}`,
-                    textAlign: 'right',
-                    minWidth: 160,
+                    flexShrink: 0,
                   }}
                 >
-                  <div style={{ fontSize: 11, color: tokens.textSecondary }}>
-                    当前风险敞口
-                  </div>
                   <div
                     style={{
-                      fontSize: 20,
-                      fontWeight: 700,
-                      color: '#ef4444',
-                      fontVariantNumeric: 'tabular-nums',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: 4,
                     }}
                   >
-                    ¥
-                    {(
-                      Number(selectedDecision.riskExposureCny) || 0
-                    ).toLocaleString()}
+                    <Space size={6}>
+                      <SlidersOutlined style={{ color: tokens.primary }} />
+                      <span
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: 600,
+                          color: tokens.textPrimary,
+                        }}
+                      >
+                        {sliderLabel}
+                      </span>
+                    </Space>
+                    <Space size={6}>
+                      <Tag
+                        color="blue"
+                        style={{ margin: 0, fontWeight: 600, fontSize: 11 }}
+                      >
+                        {sliderValue}
+                        {sliderUnit}
+                      </Tag>
+                      <Tag style={{ margin: 0, fontSize: 11 }}>
+                        系数 {sliderMultiplier.toFixed(2)}x
+                      </Tag>
+                    </Space>
                   </div>
+
+                  <Slider
+                    min={sliderMin}
+                    max={sliderMax}
+                    step={sliderStep}
+                    value={sliderValue}
+                    disabled={isApproved}
+                    onChange={(val) => setSliderValue(Number(val))}
+                    style={{ margin: '6px 0 8px' }}
+                  />
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '6px 10px',
+                      borderRadius: 6,
+                      background: tokens.surfaceSecondary,
+                      border: `1px solid ${tokens.borderSubtle}`,
+                      fontSize: 11.5,
+                    }}
+                  >
+                    <span style={{ color: tokens.textSecondary }}>
+                      实时推演净损益 ({selectedOption?.title || '未选方案'})
+                    </span>
+                    <span
+                      style={{
+                        fontWeight: 700,
+                        fontVariantNumeric: 'tabular-nums',
+                        color:
+                          (projectedOptionProfit ?? 0) >= 0
+                            ? '#10b981'
+                            : '#ef4444',
+                      }}
+                    >
+                      {formatCurrencyCny(projectedOptionProfit)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* 5-Tier Guardrail & ABAC Inspection Card */}
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    background: tokens.surface,
+                    border: `1px solid ${tokens.border}`,
+                    flexShrink: 0,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: 8,
+                    }}
+                  >
+                    <Space size={6}>
+                      <SafetyCertificateOutlined
+                        style={{ color: tokens.primary }}
+                      />
+                      <span
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: 700,
+                          color: tokens.textPrimary,
+                        }}
+                      >
+                        5 级风控护栏与 ABAC 脱敏透视
+                      </span>
+                    </Space>
+                    <Tag color={guardrailSummary.color} style={{ margin: 0, fontSize: 10.5 }}>
+                      {guardrailSummary.label}
+                    </Tag>
+                  </div>
+
+                  {/* ABAC Real-time Masking Banner */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                      padding: '8px 10px',
+                      borderRadius: 7,
+                      background: tokens.surfaceSecondary,
+                      border: `1px solid ${tokens.borderSubtle}`,
+                      marginBottom: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      {selectedDecision.guardrails?.costFloorMasked ? (
+                        <LockOutlined
+                          style={{ fontSize: 15, color: '#8b5cf6' }}
+                        />
+                      ) : (
+                        <EyeOutlined
+                          style={{ fontSize: 15, color: '#10b981' }}
+                        />
+                      )}
+                      <div>
+                        <div
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            color: tokens.textPrimary,
+                          }}
+                        >
+                          成本底线 (costFloor) · ABAC 校验
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 10.5,
+                            color: tokens.textSecondary,
+                          }}
+                        >
+                          身份:{' '}
+                          <strong>
+                            {selectedDecision.guardrails?.persona ||
+                              activePersona}
+                          </strong>
+                          {selectedDecision.guardrails?.abacPolicy
+                            ? ` · ${selectedDecision.guardrails.abacPolicy}`
+                            : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    <Tag
+                      color={
+                        selectedDecision.guardrails?.costFloorMasked
+                          ? 'purple'
+                          : 'green'
+                      }
+                      style={{
+                        margin: 0,
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        fontFamily: 'monospace',
+                      }}
+                    >
+                      {selectedDecision.guardrails?.costFloor !== undefined &&
+                      selectedDecision.guardrails?.costFloor !== null
+                        ? String(selectedDecision.guardrails.costFloor)
+                        : '未返回 costFloor'}
+                    </Tag>
+                  </div>
+
+                  {/* 5-Tier Guardrails List */}
+                  {selectedDecision.guardrails?.tiers &&
+                  selectedDecision.guardrails.tiers.length > 0 ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      {selectedDecision.guardrails.tiers.map((tier, idx) => {
+                        const badge = getGuardrailStatusBadge(tier.status);
+                        return (
+                          <div
+                            key={`${tier.tier}-${idx}`}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '6px 10px',
+                              borderRadius: 6,
+                              background: tokens.surfaceSecondary,
+                              border: `1px solid ${tokens.borderSubtle}`,
+                            }}
+                          >
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: 6,
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <Tag style={{ margin: 0, fontSize: 10 }}>
+                                  L{tier.tier}
+                                </Tag>
+                                <span
+                                  style={{
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    color: tokens.textPrimary,
+                                  }}
+                                >
+                                  {tier.name}
+                                </span>
+                                {tier.ruleCode && (
+                                  <Text code style={{ fontSize: 10 }}>
+                                    {tier.ruleCode}
+                                  </Text>
+                                )}
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: 11,
+                                  color: tokens.textSecondary,
+                                  marginTop: 2,
+                                }}
+                              >
+                                {tier.detail}
+                              </div>
+                            </div>
+                            <Tag
+                              color={badge.color}
+                              style={{ margin: 0, flexShrink: 0, fontSize: 10.5 }}
+                            >
+                              {badge.text}
+                            </Tag>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <Empty
+                      image={Empty.PRESENTED_IMAGE_SIMPLE}
+                      description="服务端暂未返回 5 级护栏明细"
+                    />
+                  )}
+                </div>
+
+                {/* IM Channel Card Previews & Reasoning Trace Tabs */}
+                <div
+                  style={{
+                    padding: '8px 14px 12px',
+                    borderRadius: 10,
+                    background: tokens.surface,
+                    border: `1px solid ${tokens.border}`,
+                    flexShrink: 0,
+                  }}
+                >
+                  <Tabs
+                    size="small"
+                    defaultActiveKey="im-preview"
+                    items={[
+                      {
+                        key: 'im-preview',
+                        label: (
+                          <span>
+                            <MessageOutlined /> IM 卡片同步预览
+                          </span>
+                        ),
+                        children: (
+                          <div>
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                marginBottom: 8,
+                                flexWrap: 'wrap',
+                                gap: 6,
+                              }}
+                            >
+                              <Space size={6}>
+                                <Button
+                                  size="small"
+                                  type={
+                                    imChannel === 'feishu'
+                                      ? 'primary'
+                                      : 'default'
+                                  }
+                                  onClick={() => setImChannel('feishu')}
+                                >
+                                  飞书 (Feishu)
+                                </Button>
+                                <Button
+                                  size="small"
+                                  type={
+                                    imChannel === 'wecom'
+                                      ? 'primary'
+                                      : 'default'
+                                  }
+                                  onClick={() => setImChannel('wecom')}
+                                >
+                                  企微 (WeCom)
+                                </Button>
+                              </Space>
+                              <Text
+                                style={{
+                                  fontSize: 11,
+                                  color: tokens.textSecondary,
+                                }}
+                              >
+                                {activePersona.toUpperCase()} 脱敏视图
+                              </Text>
+                            </div>
+
+                            {(() => {
+                              const backendPreview =
+                                imChannel === 'feishu'
+                                  ? selectedDecision.channelPreviews?.feishu
+                                  : selectedDecision.channelPreviews?.wecom;
+                              const previewTitle =
+                                backendPreview?.title ||
+                                `[OpenARP 决策审批] ${selectedDecision.title}`;
+                              const previewSummary =
+                                backendPreview?.summary ||
+                                selectedDecision.summary;
+                              const previewFields = backendPreview?.fields || [
+                                {
+                                  label: '数字员工',
+                                  value:
+                                    selectedDecision.employeeName ||
+                                    selectedDecision.employeeRole,
+                                },
+                                {
+                                  label: '风险敞口',
+                                  value: `¥${(
+                                    Number(selectedDecision.riskExposureCny) || 0
+                                  ).toLocaleString()}`,
+                                },
+                                {
+                                  label: '拟执行方案',
+                                  value: selectedOption?.title || '--',
+                                },
+                                {
+                                  label: '微调参数',
+                                  value: `${sliderValue}${sliderUnit}`,
+                                },
+                                {
+                                  label: '成本底线 (ABAC)',
+                                  value:
+                                    selectedDecision.guardrails?.costFloor !==
+                                      undefined &&
+                                    selectedDecision.guardrails?.costFloor !==
+                                      null
+                                      ? String(
+                                          selectedDecision.guardrails.costFloor,
+                                        )
+                                      : '--',
+                                },
+                              ];
+
+                              return (
+                                <div
+                                  style={{
+                                    borderRadius: 8,
+                                    overflow: 'hidden',
+                                    background: tokens.surfaceSecondary,
+                                    border: `1px solid ${tokens.border}`,
+                                  }}
+                                >
+                                  <div
+                                    style={{
+                                      padding: '8px 12px',
+                                      background:
+                                        imChannel === 'feishu'
+                                          ? '#2563eb'
+                                          : '#059669',
+                                      color: '#ffffff',
+                                      fontWeight: 600,
+                                      fontSize: 12,
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                    }}
+                                  >
+                                    <span
+                                      style={{
+                                        overflow: 'hidden',
+                                        textOverflow: 'ellipsis',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                    >
+                                      {previewTitle}
+                                    </span>
+                                    <Tag
+                                      style={{
+                                        margin: 0,
+                                        background: 'rgba(255,255,255,0.2)',
+                                        border: 'none',
+                                        color: '#ffffff',
+                                        fontSize: 10,
+                                        flexShrink: 0,
+                                      }}
+                                    >
+                                      {imChannel === 'feishu'
+                                        ? 'Feishu Bot'
+                                        : 'WeCom Bot'}
+                                    </Tag>
+                                  </div>
+
+                                  <div style={{ padding: 10 }}>
+                                    {previewSummary && (
+                                      <div
+                                        style={{
+                                          fontSize: 11.5,
+                                          color: tokens.textSecondary,
+                                          marginBottom: 8,
+                                          lineHeight: 1.45,
+                                        }}
+                                      >
+                                        {previewSummary}
+                                      </div>
+                                    )}
+
+                                    <Row
+                                      gutter={[6, 6]}
+                                      style={{ marginBottom: 8 }}
+                                    >
+                                      {previewFields.map((f, idx) => (
+                                        <Col span={12} key={idx}>
+                                          <div
+                                            style={{
+                                              padding: '5px 7px',
+                                              borderRadius: 5,
+                                              background: tokens.surface,
+                                              border: `1px solid ${tokens.borderSubtle}`,
+                                            }}
+                                          >
+                                            <div
+                                              style={{
+                                                fontSize: 10,
+                                                color: tokens.textSecondary,
+                                              }}
+                                            >
+                                              {f.label}
+                                            </div>
+                                            <div
+                                              style={{
+                                                fontSize: 11.5,
+                                                fontWeight: 600,
+                                                color: tokens.textPrimary,
+                                              }}
+                                            >
+                                              {f.value}
+                                            </div>
+                                          </div>
+                                        </Col>
+                                      ))}
+                                    </Row>
+
+                                    <div
+                                      style={{
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        gap: 8,
+                                        borderTop: `1px solid ${tokens.borderSubtle}`,
+                                        paddingTop: 8,
+                                      }}
+                                    >
+                                      <span
+                                        style={{
+                                          fontSize: 10.5,
+                                          color: tokens.textSecondary,
+                                        }}
+                                      >
+                                        {isApproved
+                                          ? '已在端内完成回执同步'
+                                          : '支持 IM 端直接回调批准'}
+                                      </span>
+                                      <Button
+                                        type="primary"
+                                        size="small"
+                                        icon={<SendOutlined />}
+                                        loading={approving}
+                                        disabled={isApproved || !selectedOption}
+                                        onClick={() => handleApprove(imChannel)}
+                                      >
+                                        {isApproved
+                                          ? '已批准'
+                                          : imChannel === 'feishu'
+                                            ? '飞书端批准'
+                                            : '企微端批准'}
+                                      </Button>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })()}
+                          </div>
+                        ),
+                      },
+                      {
+                        key: 'reasoning-trace',
+                        label: (
+                          <span>
+                            <BranchesOutlined /> AI 推理链路 (
+                            {selectedDecision.reasoningTrace?.length || 0})
+                          </span>
+                        ),
+                        children:
+                          selectedDecision.reasoningTrace &&
+                          selectedDecision.reasoningTrace.length > 0 ? (
+                            <div
+                              style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 6,
+                              }}
+                            >
+                              {selectedDecision.reasoningTrace.map(
+                                (step, idx) => (
+                                  <div
+                                    key={`${step.phaseName}-${idx}`}
+                                    style={{
+                                      padding: '7px 10px',
+                                      borderRadius: 6,
+                                      background: tokens.surfaceSecondary,
+                                      border: `1px solid ${tokens.borderSubtle}`,
+                                    }}
+                                  >
+                                    <div
+                                      style={{
+                                        display: 'flex',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        marginBottom: 2,
+                                      }}
+                                    >
+                                      <span
+                                        style={{
+                                          fontSize: 11.5,
+                                          fontWeight: 600,
+                                          color: tokens.textPrimary,
+                                        }}
+                                      >
+                                        {idx + 1}. {step.phaseName}
+                                      </span>
+                                      {step.status && (
+                                        <Tag
+                                          color="blue"
+                                          style={{ margin: 0, fontSize: 10 }}
+                                        >
+                                          {step.status}
+                                        </Tag>
+                                      )}
+                                    </div>
+                                    <div
+                                      style={{
+                                        fontSize: 11,
+                                        color: tokens.textSecondary,
+                                        lineHeight: 1.45,
+                                      }}
+                                    >
+                                      {step.detail}
+                                    </div>
+                                  </div>
+                                ),
+                              )}
+                            </div>
+                          ) : (
+                            <Empty
+                              image={Empty.PRESENTED_IMAGE_SIMPLE}
+                              description="服务端暂未返回推理链路明细"
+                            />
+                          ),
+                      },
+                    ]}
+                  />
                 </div>
               </div>
 
-              {/* 3-Way P&L Option Comparison Cards */}
-              <div style={{ marginBottom: 16 }}>
+              {/* ─── Right Sub-column: Simulation & Horizontal Approval Track ─── */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                  minHeight: 0,
+                }}
+              >
+                {/* Top: Multi-Path P&L Simulation + 3-Option Selectable Cards */}
                 <div
                   style={{
-                    fontSize: 12.5,
-                    fontWeight: 600,
-                    color: tokens.textPrimary,
-                    marginBottom: 10,
+                    flex: 1,
+                    minHeight: 0,
+                    overflowY: 'auto',
                     display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
+                    flexDirection: 'column',
+                    gap: 10,
+                    padding: 14,
+                    borderRadius: 10,
+                    background: tokens.surface,
+                    border: `1px solid ${tokens.border}`,
                   }}
                 >
-                  <span>3 选 1 损益方案对比 (Option Matrix)</span>
-                  <span style={{ fontSize: 11.5, color: tokens.textSecondary }}>
-                    点击卡片切换执行路径
-                  </span>
-                </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 700,
+                        color: tokens.textPrimary,
+                      }}
+                    >
+                      多路径损益仿真 (Multi-Path P&L Simulation)
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        color: tokens.textSecondary,
+                      }}
+                    >
+                      点击曲线或下方卡片切换执行路径 · 联动参数系数{' '}
+                      {sliderMultiplier.toFixed(2)}x
+                    </span>
+                  </div>
 
-                {(!selectedDecision.options ||
-                  selectedDecision.options.length === 0) ? (
-                  <Alert
-                    type="info"
-                    showIcon
-                    message="后端暂未返回候选执行方案"
-                  />
-                ) : (
-                  <Row gutter={[12, 12]}>
-                    {selectedDecision.options.map((opt) => {
-                      const active = selectedOption?.id === opt.id;
-                      const profitDelta =
-                        opt.netProfitDeltaCny ?? opt.expectedMarginPreserved;
-                      return (
-                        <Col xs={24} md={8} key={opt.id}>
+                  {/* MultiPathPnlChart */}
+                  <div
+                    style={{
+                      borderRadius: 8,
+                      padding: 10,
+                      background: tokens.surfaceSecondary,
+                      border: `1px solid ${tokens.borderSubtle}`,
+                      flexShrink: 0,
+                    }}
+                  >
+                    <MultiPathPnlChart
+                      options={selectedDecision.options || []}
+                      selectedOptionId={selectedOption?.id || ''}
+                      onSelectOption={(optId: string) => {
+                        if (!isApproved) setSelectedOptionId(optId);
+                      }}
+                      riskExposureCny={
+                        Number(selectedDecision.riskExposureCny) || 0
+                      }
+                      sliderMultiplier={sliderMultiplier}
+                    />
+                  </div>
+
+                  {/* 3-Option Selectable Cards */}
+                  {!selectedDecision.options ||
+                  selectedDecision.options.length === 0 ? (
+                    <Alert
+                      type="info"
+                      showIcon
+                      message="后端暂未返回候选执行方案"
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns:
+                          'repeat(auto-fit, minmax(175px, 1fr))',
+                        gap: 10,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {selectedDecision.options.map((opt) => {
+                        const active = selectedOption?.id === opt.id;
+                        const baseDelta =
+                          opt.netProfitDeltaCny ?? opt.expectedMarginPreserved;
+                        const liveDelta =
+                          typeof baseDelta === 'number'
+                            ? Math.round(baseDelta * sliderMultiplier)
+                            : undefined;
+
+                        return (
                           <div
-                            onClick={() => !isApproved && setSelectedOptionId(opt.id)}
+                            key={opt.id}
+                            onClick={() =>
+                              !isApproved && setSelectedOptionId(opt.id)
+                            }
                             style={{
-                              height: '100%',
-                              padding: 14,
+                              padding: 12,
                               borderRadius: 8,
                               cursor: isApproved ? 'default' : 'pointer',
                               background: active
                                 ? isDark
-                                  ? 'rgba(59, 130, 246, 0.12)'
+                                  ? 'rgba(59, 130, 246, 0.14)'
                                   : '#eff6ff'
                                 : tokens.surfaceSecondary,
                               border: `1.5px solid ${
@@ -859,12 +1720,12 @@ export function ExecutiveCockpitPage() {
                                   justifyContent: 'space-between',
                                   alignItems: 'center',
                                   gap: 6,
-                                  marginBottom: 6,
+                                  marginBottom: 4,
                                 }}
                               >
                                 <span
                                   style={{
-                                    fontSize: 13.5,
+                                    fontSize: 13,
                                     fontWeight: 700,
                                     color: tokens.textPrimary,
                                   }}
@@ -884,10 +1745,10 @@ export function ExecutiveCockpitPage() {
                               {(opt.subtitle || opt.description) && (
                                 <div
                                   style={{
-                                    fontSize: 12,
+                                    fontSize: 11.5,
                                     color: tokens.textSecondary,
-                                    marginBottom: 10,
-                                    lineHeight: 1.45,
+                                    marginBottom: 8,
+                                    lineHeight: 1.4,
                                   }}
                                 >
                                   {opt.subtitle || opt.description}
@@ -898,14 +1759,14 @@ export function ExecutiveCockpitPage() {
                             <div
                               style={{
                                 borderTop: `1px solid ${tokens.borderSubtle}`,
-                                paddingTop: 8,
+                                paddingTop: 7,
                                 display: 'flex',
                                 flexDirection: 'column',
-                                gap: 4,
-                                fontSize: 11.5,
+                                gap: 3,
+                                fontSize: 11,
                               }}
                             >
-                              {typeof profitDelta === 'number' && (
+                              {typeof liveDelta === 'number' && (
                                 <div
                                   style={{
                                     display: 'flex',
@@ -919,11 +1780,11 @@ export function ExecutiveCockpitPage() {
                                     style={{
                                       fontWeight: 700,
                                       color:
-                                        profitDelta >= 0 ? '#10b981' : '#ef4444',
+                                        liveDelta >= 0 ? '#10b981' : '#ef4444',
                                       fontVariantNumeric: 'tabular-nums',
                                     }}
                                   >
-                                    {formatCurrencyCny(profitDelta)}
+                                    {formatCurrencyCny(liveDelta)}
                                   </span>
                                 </div>
                               )}
@@ -996,670 +1857,284 @@ export function ExecutiveCockpitPage() {
                               )}
                             </div>
                           </div>
-                        </Col>
-                      );
-                    })}
-                  </Row>
-                )}
-              </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
 
-              {/* Human-in-the-Loop Parameter Slider */}
-              <div
-                style={{
-                  padding: '12px 16px',
-                  borderRadius: 8,
-                  background: tokens.surfaceSecondary,
-                  border: `1px solid ${tokens.border}`,
-                  marginBottom: 16,
-                }}
-              >
+                {/* Bottom: Horizontal Approval & Escrow Track */}
                 <div
                   style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginBottom: 6,
-                  }}
-                >
-                  <Space size={6}>
-                    <SlidersOutlined style={{ color: tokens.primary }} />
-                    <span
-                      style={{
-                        fontSize: 12.5,
-                        fontWeight: 600,
-                        color: tokens.textPrimary,
-                      }}
-                    >
-                      {sliderLabel}
-                    </span>
-                  </Space>
-                  <Tag color="blue" style={{ margin: 0, fontWeight: 600 }}>
-                    当前设定: {sliderValue}
-                    {sliderUnit}
-                  </Tag>
-                </div>
-                <Slider
-                  min={sliderMin}
-                  max={sliderMax}
-                  step={sliderStep}
-                  value={sliderValue}
-                  disabled={isApproved}
-                  onChange={(val) => setSliderValue(Number(val))}
-                />
-              </div>
-
-              {/* Embedded Dual-Tab Perspective Panel */}
-              <Tabs
-                defaultActiveKey="guardrails"
-                style={{ marginBottom: 16 }}
-                items={[
-                  {
-                    key: 'guardrails',
-                    label: (
-                      <span>
-                        <SafetyCertificateOutlined /> 5 级风控护栏与 ABAC 实时脱敏透视
-                      </span>
-                    ),
-                    children: (
-                      <div
-                        style={{
-                          padding: 14,
-                          borderRadius: 8,
-                          background: tokens.surfaceSecondary,
-                          border: `1px solid ${tokens.border}`,
-                        }}
-                      >
-                        {/* ABAC Real-time Masking Inspection Banner */}
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            flexWrap: 'wrap',
-                            gap: 10,
-                            padding: '10px 14px',
-                            borderRadius: 7,
-                            background: tokens.surface,
-                            border: `1px solid ${tokens.border}`,
-                            marginBottom: 12,
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            {selectedDecision.guardrails?.costFloorMasked ? (
-                              <LockOutlined
-                                style={{ fontSize: 18, color: '#8b5cf6' }}
-                              />
-                            ) : (
-                              <EyeOutlined
-                                style={{ fontSize: 18, color: '#10b981' }}
-                              />
-                            )}
-                            <div>
-                              <div
-                                style={{
-                                  fontSize: 12,
-                                  fontWeight: 600,
-                                  color: tokens.textPrimary,
-                                }}
-                              >
-                                成本底线字段 (costFloor) · 实时 ABAC 脱敏结果
-                              </div>
-                              <div
-                                style={{
-                                  fontSize: 11,
-                                  color: tokens.textSecondary,
-                                }}
-                              >
-                                服务端判定身份:{' '}
-                                <strong>
-                                  {selectedDecision.guardrails?.persona ||
-                                    activePersona}
-                                </strong>
-                                {selectedDecision.guardrails?.abacPolicy
-                                  ? ` · 策略: ${selectedDecision.guardrails.abacPolicy}`
-                                  : ''}
-                              </div>
-                            </div>
-                          </div>
-
-                          <Tag
-                            color={
-                              selectedDecision.guardrails?.costFloorMasked
-                                ? 'purple'
-                                : 'green'
-                            }
-                            style={{
-                              margin: 0,
-                              fontSize: 12.5,
-                              fontWeight: 700,
-                              padding: '3px 10px',
-                              fontFamily: 'monospace',
-                            }}
-                          >
-                            {selectedDecision.guardrails?.costFloor !==
-                              undefined &&
-                            selectedDecision.guardrails?.costFloor !== null
-                              ? String(selectedDecision.guardrails.costFloor)
-                              : '未返回 costFloor'}
-                          </Tag>
-                        </div>
-
-                        {/* 5-Tier Guardrails List */}
-                        {selectedDecision.guardrails?.tiers &&
-                        selectedDecision.guardrails.tiers.length > 0 ? (
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: 8,
-                            }}
-                          >
-                            {selectedDecision.guardrails.tiers.map(
-                              (tier, idx) => {
-                                const badge = getGuardrailStatusBadge(
-                                  tier.status,
-                                );
-                                return (
-                                  <div
-                                    key={`${tier.tier}-${idx}`}
-                                    style={{
-                                      display: 'flex',
-                                      justifyContent: 'space-between',
-                                      alignItems: 'center',
-                                      gap: 12,
-                                      padding: '8px 12px',
-                                      borderRadius: 6,
-                                      background: tokens.surface,
-                                      border: `1px solid ${tokens.borderSubtle}`,
-                                    }}
-                                  >
-                                    <div style={{ minWidth: 0, flex: 1 }}>
-                                      <div
-                                        style={{
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          gap: 8,
-                                        }}
-                                      >
-                                        <Tag
-                                          style={{ margin: 0, fontSize: 10 }}
-                                        >
-                                          L{tier.tier}
-                                        </Tag>
-                                        <span
-                                          style={{
-                                            fontSize: 12.5,
-                                            fontWeight: 600,
-                                            color: tokens.textPrimary,
-                                          }}
-                                        >
-                                          {tier.name}
-                                        </span>
-                                        {tier.ruleCode && (
-                                          <Text
-                                            code
-                                            style={{ fontSize: 10.5 }}
-                                          >
-                                            {tier.ruleCode}
-                                          </Text>
-                                        )}
-                                      </div>
-                                      <div
-                                        style={{
-                                          fontSize: 11.5,
-                                          color: tokens.textSecondary,
-                                          marginTop: 2,
-                                        }}
-                                      >
-                                        {tier.detail}
-                                      </div>
-                                    </div>
-                                    <Tag
-                                      color={badge.color}
-                                      style={{ margin: 0, flexShrink: 0 }}
-                                    >
-                                      {badge.text}
-                                    </Tag>
-                                  </div>
-                                );
-                              },
-                            )}
-                          </div>
-                        ) : (
-                          <Empty
-                            image={Empty.PRESENTED_IMAGE_SIMPLE}
-                            description="服务端暂未返回 5 级护栏明细"
-                          />
-                        )}
-                      </div>
-                    ),
-                  },
-                  {
-                    key: 'im-preview',
-                    label: (
-                      <span>
-                        <MessageOutlined /> 飞书 / 企业微信交互卡片实时同步预览
-                      </span>
-                    ),
-                    children: (
-                      <div
-                        style={{
-                          padding: 14,
-                          borderRadius: 8,
-                          background: tokens.surfaceSecondary,
-                          border: `1px solid ${tokens.border}`,
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            marginBottom: 12,
-                            flexWrap: 'wrap',
-                            gap: 8,
-                          }}
-                        >
-                          <Space size={6}>
-                            <Button
-                              size="small"
-                              type={
-                                imChannel === 'feishu' ? 'primary' : 'default'
-                              }
-                              onClick={() => setImChannel('feishu')}
-                            >
-                              飞书交互卡片 (Feishu)
-                            </Button>
-                            <Button
-                              size="small"
-                              type={
-                                imChannel === 'wecom' ? 'primary' : 'default'
-                              }
-                              onClick={() => setImChannel('wecom')}
-                            >
-                              企业微信卡片 (WeCom)
-                            </Button>
-                          </Space>
-                          <Text
-                            style={{
-                              fontSize: 11.5,
-                              color: tokens.textSecondary,
-                            }}
-                          >
-                            已同步当前方案与 {activePersona.toUpperCase()} 脱敏视图
-                          </Text>
-                        </div>
-
-                        {/* Interactive IM Card Mockup driven 100% by real selectedDecision */}
-                        {(() => {
-                          const backendPreview =
-                            imChannel === 'feishu'
-                              ? selectedDecision.channelPreviews?.feishu
-                              : selectedDecision.channelPreviews?.wecom;
-                          const previewTitle =
-                            backendPreview?.title ||
-                            `[OpenARP 决策审批] ${selectedDecision.title}`;
-                          const previewSummary =
-                            backendPreview?.summary || selectedDecision.summary;
-                          const previewFields = backendPreview?.fields || [
-                            {
-                              label: '数字员工',
-                              value:
-                                selectedDecision.employeeName ||
-                                selectedDecision.employeeRole,
-                            },
-                            {
-                              label: '风险敞口',
-                              value: `¥${(
-                                Number(selectedDecision.riskExposureCny) || 0
-                              ).toLocaleString()}`,
-                            },
-                            {
-                              label: '拟执行方案',
-                              value: selectedOption?.title || '--',
-                            },
-                            {
-                              label: '微调参数',
-                              value: `${sliderValue}${sliderUnit}`,
-                            },
-                            {
-                              label: '成本底线 (ABAC)',
-                              value:
-                                selectedDecision.guardrails?.costFloor !==
-                                  undefined &&
-                                selectedDecision.guardrails?.costFloor !== null
-                                  ? String(selectedDecision.guardrails.costFloor)
-                                  : '--',
-                            },
-                          ];
-
-                          return (
-                            <div
-                              style={{
-                                maxWidth: 520,
-                                borderRadius: 10,
-                                overflow: 'hidden',
-                                background: tokens.surface,
-                                border: `1px solid ${tokens.border}`,
-                                boxShadow: isDark
-                                  ? '0 6px 20px rgba(0,0,0,0.4)'
-                                  : '0 4px 12px rgba(0,0,0,0.06)',
-                              }}
-                            >
-                              <div
-                                style={{
-                                  padding: '10px 14px',
-                                  background:
-                                    imChannel === 'feishu'
-                                      ? '#2563eb'
-                                      : '#059669',
-                                  color: '#ffffff',
-                                  fontWeight: 600,
-                                  fontSize: 13,
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                }}
-                              >
-                                <span>{previewTitle}</span>
-                                <Tag
-                                  style={{
-                                    margin: 0,
-                                    background: 'rgba(255,255,255,0.2)',
-                                    border: 'none',
-                                    color: '#ffffff',
-                                    fontSize: 10,
-                                  }}
-                                >
-                                  {imChannel === 'feishu'
-                                    ? 'Feishu Bot'
-                                    : 'WeCom Bot'}
-                                </Tag>
-                              </div>
-
-                              <div style={{ padding: 14 }}>
-                                {previewSummary && (
-                                  <div
-                                    style={{
-                                      fontSize: 12,
-                                      color: tokens.textSecondary,
-                                      marginBottom: 10,
-                                      lineHeight: 1.5,
-                                    }}
-                                  >
-                                    {previewSummary}
-                                  </div>
-                                )}
-
-                                <Row gutter={[8, 8]} style={{ marginBottom: 12 }}>
-                                  {previewFields.map((f, idx) => (
-                                    <Col span={12} key={idx}>
-                                      <div
-                                        style={{
-                                          padding: '6px 8px',
-                                          borderRadius: 6,
-                                          background: tokens.surfaceSecondary,
-                                          border: `1px solid ${tokens.borderSubtle}`,
-                                        }}
-                                      >
-                                        <div
-                                          style={{
-                                            fontSize: 10.5,
-                                            color: tokens.textSecondary,
-                                          }}
-                                        >
-                                          {f.label}
-                                        </div>
-                                        <div
-                                          style={{
-                                            fontSize: 12,
-                                            fontWeight: 600,
-                                            color: tokens.textPrimary,
-                                          }}
-                                        >
-                                          {f.value}
-                                        </div>
-                                      </div>
-                                    </Col>
-                                  ))}
-                                </Row>
-
-                                <div
-                                  style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    gap: 8,
-                                    borderTop: `1px solid ${tokens.borderSubtle}`,
-                                    paddingTop: 10,
-                                  }}
-                                >
-                                  <span
-                                    style={{
-                                      fontSize: 11,
-                                      color: tokens.textSecondary,
-                                    }}
-                                  >
-                                    {isApproved
-                                      ? '卡片状态：已在端内完成回执同步'
-                                      : '支持从 IM 端直接回调批准接口'}
-                                  </span>
-                                  <Button
-                                    type="primary"
-                                    size="small"
-                                    icon={<SendOutlined />}
-                                    loading={approving}
-                                    disabled={isApproved || !selectedOption}
-                                    onClick={() => handleApprove(imChannel)}
-                                  >
-                                    {isApproved
-                                      ? '已批准'
-                                      : imChannel === 'feishu'
-                                        ? '飞书端直接批准'
-                                        : '企微端直接批准'}
-                                  </Button>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    ),
-                  },
-                ]}
-              />
-
-              {/* Bottom Execution Bar + RFC 8785 Provenance Hash & Outbox */}
-              <div
-                style={{
-                  padding: '14px 16px',
-                  borderRadius: 8,
-                  background: isApproved
-                    ? isDark
-                      ? 'rgba(16, 185, 129, 0.08)'
-                      : '#f0fdf4'
-                    : tokens.surfaceSecondary,
-                  border: `1px solid ${
-                    isApproved
+                    flexShrink: 0,
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    background: isApproved
                       ? isDark
-                        ? 'rgba(16, 185, 129, 0.35)'
-                        : '#86efac'
-                      : tokens.border
-                  }`,
-                }}
-              >
-                <div
-                  style={{
+                        ? 'rgba(16, 185, 129, 0.08)'
+                        : '#f0fdf4'
+                      : tokens.surface,
+                    border: `1px solid ${
+                      isApproved
+                        ? isDark
+                          ? 'rgba(16, 185, 129, 0.35)'
+                          : '#86efac'
+                        : tokens.border
+                    }`,
                     display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 12,
+                    flexDirection: 'column',
+                    gap: 10,
                   }}
                 >
-                  <div>
-                    <div
-                      style={{
-                        fontSize: 13,
-                        fontWeight: 600,
-                        color: tokens.textPrimary,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 6,
-                      }}
-                    >
-                      {isApproved ? (
-                        <>
-                          <CheckCircleOutlined style={{ color: '#10b981' }} />
-                          <span>已批准并签发确定性执行凭证</span>
-                        </>
-                      ) : (
-                        <>
-                          <AuditOutlined style={{ color: tokens.primary }} />
-                          <span>
-                            待执行方案：{selectedOption?.title || '未选择'} ·
-                            微调参数 {sliderValue}
-                            {sliderUnit}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: 11.5,
-                        color: tokens.textSecondary,
-                        marginTop: 2,
-                      }}
-                    >
-                      批准后将由后端生成 RFC 8785 Canonical SHA-256 存证并投递 Outbox 事件队列
-                    </div>
-                  </div>
-
-                  <Button
-                    type="primary"
-                    size="large"
-                    icon={
-                      isApproved ? (
-                        <CheckCircleOutlined />
-                      ) : (
-                        <ThunderboltOutlined />
-                      )
-                    }
-                    loading={approving}
-                    disabled={isApproved || !selectedOption}
-                    onClick={() => handleApprove('web')}
-                  >
-                    {isApproved
-                      ? '已签发执行凭证'
-                      : '1-Click 批准并签发执行凭证'}
-                  </Button>
-                </div>
-
-                {(activeProvenanceHash || activeOutboxId) && (
+                  {/* 4-Step Horizontal Progression */}
                   <div
                     style={{
-                      marginTop: 12,
-                      paddingTop: 12,
-                      borderTop: `1px dashed ${
-                        isDark ? 'rgba(16, 185, 129, 0.3)' : '#bbf7d0'
-                      }`,
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: 12,
-                      alignItems: 'center',
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                      gap: 8,
                     }}
                   >
-                    {activeProvenanceHash && (
+                    {[
+                      {
+                        step: '01',
+                        title: 'AI 感知推演',
+                        desc:
+                          selectedDecision.employeeName ||
+                          selectedDecision.employeeRole,
+                        done: true,
+                      },
+                      {
+                        step: '02',
+                        title: '5 级护栏与 ABAC',
+                        desc: guardrailSummary.label,
+                        done: !guardrailSummary.hasBlock,
+                      },
+                      {
+                        step: '03',
+                        title: '方案与参数锁定',
+                        desc: `${selectedOption?.title || '未选'} · ${sliderValue}${sliderUnit}`,
+                        done: Boolean(selectedOption),
+                      },
+                      {
+                        step: '04',
+                        title: 'RFC 8785 存证托管',
+                        desc: isApproved ? '已签发凭证' : '等待拍板签发',
+                        done: isApproved,
+                      },
+                    ].map((node) => (
                       <div
+                        key={node.step}
                         style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          padding: '4px 10px',
-                          borderRadius: 6,
-                          background: tokens.surface,
-                          border: `1px solid ${tokens.border}`,
-                          fontSize: 11.5,
+                          padding: '6px 9px',
+                          borderRadius: 7,
+                          background: tokens.surfaceSecondary,
+                          border: `1px solid ${
+                            node.done
+                              ? isDark
+                                ? 'rgba(16, 185, 129, 0.35)'
+                                : '#bbf7d0'
+                              : tokens.borderSubtle
+                          }`,
                         }}
                       >
-                        <SafetyCertificateOutlined
-                          style={{ color: '#10b981' }}
-                        />
-                        <span style={{ color: tokens.textSecondary }}>
-                          RFC 8785 SHA-256:
-                        </span>
-                        <Text
-                          code
+                        <div
                           style={{
-                            margin: 0,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            color: node.done
+                              ? '#10b981'
+                              : tokens.textSecondary,
+                            marginBottom: 2,
+                          }}
+                        >
+                          <span>
+                            {node.step} · {node.title}
+                          </span>
+                          {node.done ? (
+                            <CheckCircleOutlined />
+                          ) : (
+                            <ClockCircleOutlined />
+                          )}
+                        </div>
+                        <div
+                          style={{
                             fontSize: 11,
-                            maxWidth: 260,
+                            color: tokens.textPrimary,
+                            whiteSpace: 'nowrap',
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                           }}
                         >
-                          {activeProvenanceHash}
-                        </Text>
-                        <Tooltip title="复制 Provenance Hash">
-                          <CopyOutlined
+                          {node.desc}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Receipt Badges (when approved) + Bottom-Right Primary CTA & Channel Selector */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 10,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: 8,
+                        minWidth: 0,
+                        flex: 1,
+                      }}
+                    >
+                      {activeProvenanceHash ? (
+                        <div
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            padding: '3px 8px',
+                            borderRadius: 6,
+                            background: tokens.surfaceSecondary,
+                            border: `1px solid ${tokens.border}`,
+                            fontSize: 11,
+                          }}
+                        >
+                          <SafetyCertificateOutlined
+                            style={{ color: '#10b981' }}
+                          />
+                          <span style={{ color: tokens.textSecondary }}>
+                            RFC 8785:
+                          </span>
+                          <Text
+                            code
                             style={{
-                              cursor: 'pointer',
-                              color: tokens.primary,
+                              margin: 0,
+                              fontSize: 10.5,
+                              maxWidth: 180,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
                             }}
-                            onClick={() =>
-                              handleCopyText(
-                                activeProvenanceHash,
-                                'Provenance Hash',
-                              )
+                          >
+                            {activeProvenanceHash}
+                          </Text>
+                          <Tooltip title="复制 Provenance Hash">
+                            <CopyOutlined
+                              style={{
+                                cursor: 'pointer',
+                                color: tokens.primary,
+                              }}
+                              onClick={() =>
+                                handleCopyText(
+                                  activeProvenanceHash,
+                                  'Provenance Hash',
+                                )
+                              }
+                            />
+                          </Tooltip>
+                        </div>
+                      ) : (
+                        <div
+                          style={{
+                            fontSize: 11.5,
+                            color: tokens.textSecondary,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                          }}
+                        >
+                          <AuditOutlined style={{ color: tokens.primary }} />
+                          <span>
+                            批准后由后端生成 RFC 8785 Canonical SHA-256 存证并投递 Outbox
+                          </span>
+                        </div>
+                      )}
+
+                      {activeOutboxId && (
+                        <div
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            padding: '3px 8px',
+                            borderRadius: 6,
+                            background: tokens.surfaceSecondary,
+                            border: `1px solid ${tokens.border}`,
+                            fontSize: 11,
+                          }}
+                        >
+                          <CloudSyncOutlined style={{ color: tokens.primary }} />
+                          <span style={{ color: tokens.textSecondary }}>
+                            Outbox:
+                          </span>
+                          <Text code style={{ margin: 0, fontSize: 10.5 }}>
+                            {activeOutboxId}
+                          </Text>
+                          <Badge
+                            status="success"
+                            text={
+                              <span
+                                style={{
+                                  fontSize: 10.5,
+                                  color: '#10b981',
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {activeOutboxStatus || 'READY'}
+                              </span>
                             }
                           />
-                        </Tooltip>
-                      </div>
-                    )}
+                        </div>
+                      )}
+                    </div>
 
-                    {activeOutboxId && (
-                      <div
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          padding: '4px 10px',
-                          borderRadius: 6,
-                          background: tokens.surface,
-                          border: `1px solid ${tokens.border}`,
-                          fontSize: 11.5,
-                        }}
+                    {/* Channel Selector + Primary CTA */}
+                    <Space size={8} style={{ flexShrink: 0 }}>
+                      <Select
+                        size="middle"
+                        value={approvalChannel}
+                        disabled={isApproved || approving}
+                        onChange={(val) => setApprovalChannel(val)}
+                        style={{ width: 132 }}
+                        options={[
+                          { value: 'web', label: 'Web 控制台' },
+                          { value: 'feishu', label: '飞书回执通道' },
+                          { value: 'wecom', label: '企微回执通道' },
+                        ]}
+                      />
+                      <Button
+                        type="primary"
+                        size="middle"
+                        icon={
+                          isApproved ? (
+                            <CheckCircleOutlined />
+                          ) : (
+                            <ThunderboltOutlined />
+                          )
+                        }
+                        loading={approving}
+                        disabled={isApproved || !selectedOption}
+                        onClick={() => handleApprove(approvalChannel)}
                       >
-                        <CloudSyncOutlined style={{ color: tokens.primary }} />
-                        <span style={{ color: tokens.textSecondary }}>
-                          Outbox ID:
-                        </span>
-                        <Text code style={{ margin: 0, fontSize: 11 }}>
-                          {activeOutboxId}
-                        </Text>
-                        <Badge
-                          status="success"
-                          text={
-                            <span
-                              style={{
-                                fontSize: 11,
-                                color: '#10b981',
-                                fontWeight: 600,
-                              }}
-                            >
-                              {activeOutboxStatus || 'READY'}
-                            </span>
-                          }
-                        />
-                      </div>
-                    )}
+                        {isApproved
+                          ? '已签发执行凭证'
+                          : '批准并签发执行凭证'}
+                      </Button>
+                    </Space>
                   </div>
-                )}
+                </div>
               </div>
-            </Card>
+            </div>
           )}
-        </Col>
-      </Row>
+        </div>
+      </div>
 
       {/* ─── Create Real AI Decision Simulation Modal ──────────────────────── */}
       <Modal

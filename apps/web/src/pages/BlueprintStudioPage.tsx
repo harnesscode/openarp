@@ -1,7 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  Row,
-  Col,
   Typography,
   Tag,
   Button,
@@ -10,11 +8,12 @@ import {
   Alert,
   Spin,
   Empty,
-  Divider,
   Select,
   Tooltip,
-  Badge,
-  Collapse,
+  Tabs,
+  Segmented,
+  Switch,
+  Table,
   message,
 } from 'antd';
 import {
@@ -25,20 +24,25 @@ import {
   RocketOutlined,
   SafetyCertificateOutlined,
   WarningOutlined,
-  CloseCircleOutlined,
   CheckCircleOutlined,
   BranchesOutlined,
   LinkOutlined,
   KeyOutlined,
   SearchOutlined,
   ReloadOutlined,
-  PlusOutlined,
-  MinusOutlined,
   ApiOutlined,
   BulbOutlined,
+  EyeOutlined,
+  PartitionOutlined,
+  FormOutlined,
+  TableOutlined,
+  ApartmentOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  EditOutlined,
 } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
 import { useTheme } from '@openarp/client';
+import { BlueprintErGraph } from '../components/BlueprintErGraph';
 import {
   fusionFetch,
   compileBlueprintDiff,
@@ -341,8 +345,14 @@ function buildGitDiffLines(result: CompileDiffResult | null): DiffLineItem[] {
 // ─── Main BlueprintStudioPage Component ───────────────────────────────────────
 
 export function BlueprintStudioPage() {
-  const navigate = useNavigate();
   const { isDark } = useTheme();
+  const intentInputRef = useRef<any>(null);
+
+  // IDE Workspace Controls
+  const [explorerSearch, setExplorerSearch] = useState<string>('');
+  const [hideSystemTables, setHideSystemTables] = useState<boolean>(true);
+  const [explorerCollapsed, setExplorerCollapsed] = useState<boolean>(false);
+  const [centerViewMode, setCenterViewMode] = useState<'er' | 'fields'>('er');
 
   // Left Panel: Real MDL Schema + DB Collections
   const [schemaLoading, setSchemaLoading] = useState<boolean>(true);
@@ -366,6 +376,12 @@ export function BlueprintStudioPage() {
   // Publish State
   const [publishing, setPublishing] = useState<boolean>(false);
   const [publishResult, setPublishResult] = useState<PublishBlueprintResult | null>(null);
+
+  // Right Panel Tabs & A2UI Live Preview State (strictly over real compiled/MDL data)
+  const [rightTabKey, setRightTabKey] = useState<string>('preview');
+  const [previewEntityName, setPreviewEntityName] = useState<string>('');
+  const [selectedPreviewAction, setSelectedPreviewAction] = useState<BlueprintAction | null>(null);
+  const [previewFormValues, setPreviewFormValues] = useState<Record<string, any>>({});
 
   const loadSchemaAndCollections = useCallback(async () => {
     setSchemaLoading(true);
@@ -549,6 +565,8 @@ export function BlueprintStudioPage() {
         driftReport: payload.driftReport || payload.driftCheck || payload.semanticDrift || null,
       };
       setCompileResult(normalized);
+      setRightTabKey('diff');
+      setSelectedPreviewAction(null);
       if (normalized.conflicts.length > 0) {
         message.warning(`编译完成，但 ConstraintSolver 检测到 ${normalized.conflicts.length} 项约束冲突，已禁止热发布`);
       } else {
@@ -621,992 +639,1207 @@ export function BlueprintStudioPage() {
     [isDark],
   );
 
+  // Derived active blueprint topology (strictly from real compiledSpec or MDL/collections, zero mock)
+  const activeBlueprintEntities: BlueprintEntity[] = useMemo(() => {
+    const compiled = compileResult?.compiledSpec?.entities;
+    if (Array.isArray(compiled) && compiled.length > 0) {
+      return compiled;
+    }
+    const baseModels =
+      selectedModelName !== 'all'
+        ? resolvedModels.filter((m) => m.name === selectedModelName)
+        : resolvedModels;
+    return baseModels.map((m) => ({
+      name: m.name,
+      label: m.description || m.name,
+      fields: m.columns || [],
+      description: m.tableReference ? `表映射: ${m.tableReference}` : undefined,
+    }));
+  }, [compileResult?.compiledSpec?.entities, resolvedModels, selectedModelName]);
+
+  const activeBlueprintActions: BlueprintAction[] = useMemo(() => {
+    const compiled = compileResult?.compiledSpec?.actions;
+    return Array.isArray(compiled) ? compiled : [];
+  }, [compileResult?.compiledSpec?.actions]);
+
+  const activeBlueprintRules: BlueprintRule[] = useMemo(() => {
+    const compiled = compileResult?.compiledSpec?.rules || [];
+    const base = mdlSchema.rules || [];
+    if (compiled.length === 0) return base;
+    const seen = new Set(compiled.map((r) => r.code));
+    return [...compiled, ...base.filter((r) => !seen.has(r.code))];
+  }, [compileResult?.compiledSpec?.rules, mdlSchema.rules]);
+
+  const conflictingRuleCodes = useMemo(() => {
+    const set = new Set<string>();
+    conflicts.forEach((c) => {
+      if (c.ruleA) set.add(c.ruleA);
+      if (c.ruleB) set.add(c.ruleB);
+    });
+    return set;
+  }, [conflicts]);
+
+  const activePreviewEntity: BlueprintEntity | null = useMemo(() => {
+    if (activeBlueprintEntities.length === 0) return null;
+    if (previewEntityName) {
+      const found = activeBlueprintEntities.find((e) => e.name === previewEntityName);
+      if (found) return found;
+    }
+    return activeBlueprintEntities[0];
+  }, [activeBlueprintEntities, previewEntityName]);
+
+  const parsedPreviewFields: MdlColumn[] = useMemo(() => {
+    if (!activePreviewEntity) return [];
+    const raw = activePreviewEntity.fields;
+    if (Array.isArray(raw)) {
+      return raw.map((f: any) =>
+        typeof f === 'string'
+          ? { name: f, type: 'string' }
+          : {
+              name: f.name || f.field || String(f),
+              type: f.type || 'string',
+              description: f.description || f.label || f.title,
+              primaryKey: Boolean(f.primaryKey || f.isPk),
+              isFk: Boolean(f.isFk || f.target),
+              target: f.target,
+              required: Boolean(f.required),
+            },
+      );
+    }
+    if (typeof raw === 'string' && raw.trim()) {
+      return raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((name) => ({ name, type: 'string' }));
+    }
+    return [];
+  }, [activePreviewEntity]);
+
+
+  const SYSTEM_TABLE_SET = useMemo(
+    () =>
+      new Set([
+        "collections",
+        "fields",
+        "users",
+        "roles",
+        "permissions",
+        "roles_permissions",
+        "users_roles",
+        "migrations",
+        "audit_logs",
+        "system_settings",
+        "ui_schemas",
+        "attachments",
+        "jobs",
+        "sessions",
+        "tokens",
+      ]),
+    [],
+  );
+
+  const explorerModels = useMemo(() => {
+    const q = explorerSearch.trim().toLowerCase();
+    return resolvedModels.filter((m) => {
+      if (hideSystemTables && SYSTEM_TABLE_SET.has(m.name.toLowerCase())) {
+        return false;
+      }
+      if (q) {
+        return (
+          m.name.toLowerCase().includes(q) ||
+          (m.description || "").toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [resolvedModels, explorerSearch, hideSystemTables, SYSTEM_TABLE_SET]);
+
+  const inspectedModel: MdlModel | null = useMemo(() => {
+    if (selectedModelName !== "all") {
+      return resolvedModels.find((m) => m.name === selectedModelName) || null;
+    }
+    return explorerModels[0] || resolvedModels[0] || null;
+  }, [selectedModelName, resolvedModels, explorerModels]);
+
+  const handleSelectModel = useCallback((name: string) => {
+    setSelectedModelName(name);
+    if (name !== "all") {
+      setPreviewEntityName(name);
+    }
+  }, []);
+
+  const handleStartConstraintForModel = useCallback((modelName: string) => {
+    setSelectedModelName(modelName);
+    setIntentText((prev) =>
+      prev.trim()
+        ? prev
+        : `针对 ${modelName} 模型：`,
+    );
+    setTimeout(() => {
+      intentInputRef.current?.focus();
+    }, 40);
+  }, []);
+
+  const handleProbeSemanticForModel = useCallback((modelName: string) => {
+    setSelectedModelName(modelName);
+    setSemanticQuery(`查询 ${modelName} 最近 10 条核心业务记录与关联汇总`);
+    setRightTabKey("semantic");
+  }, []);
+
   return (
     <div
       style={{
-        minHeight: 'calc(100vh - 104px)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 14,
-        color: 'var(--openarp-text-primary)',
+        height: "100%",
+        minHeight: 520,
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        color: "var(--openarp-text-primary)",
       }}
     >
-      {/* ─── Compiler Top Header ─────────────────────────────────────────── */}
+      {/* ─── 1. Compact 38px Studio Context Bar ───────────────────────────── */}
       <div
         style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 12,
+          height: 38,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 10,
+          flexShrink: 0,
         }}
       >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <Title level={4} style={{ margin: 0, color: 'var(--openarp-text-primary)' }}>
-              隐形架构师蓝图编译器 (Blueprint Compiler Studio)
-            </Title>
-            <Tag color="geekblue" style={{ margin: 0, borderRadius: 4 }}>
-              Intent-to-Constraint Compiler
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          <CodeOutlined style={{ color: "#3b82f6", fontSize: 15 }} />
+          <Text strong style={{ fontSize: 14, color: "var(--openarp-text-primary)", whiteSpace: "nowrap" }}>
+            架构师蓝图编译器
+          </Text>
+          <Tag color="geekblue" style={{ margin: 0, borderRadius: 4, fontSize: 11 }}>
+            Studio IDE
+          </Tag>
+          <Tag color="purple" style={{ margin: 0, borderRadius: 4, fontSize: 11, textTransform: "uppercase" }}>
+            {activePersona}
+          </Tag>
+          {mdlSchema.version && (
+            <Tag style={{ margin: 0, fontFamily: "monospace", fontSize: 11 }}>
+              {mdlSchema.version}
             </Tag>
-            <Tag color="purple" style={{ margin: 0, borderRadius: 4, textTransform: 'uppercase' }}>
-              Persona: {activePersona}
-            </Tag>
-            {mdlSchema.version && (
-              <Tag style={{ margin: 0, fontFamily: 'monospace', fontSize: 11 }}>
-                {mdlSchema.version}
-              </Tag>
-            )}
-          </div>
-          <Text style={{ fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
-            面向实施顾问与架构师的语义约束编译器：同步真实数据库 MDL 本体、自然语言编译 Git Diff、形式化求解冲突并热发布
+          )}
+          <Text style={{ fontSize: 11, color: "var(--openarp-text-tertiary)", whiteSpace: "nowrap" }}>
+            {resolvedModels.length} 模型 · {resolvedRelationships.length} 关联 · {activeBlueprintRules.length} 规则
           </Text>
         </div>
 
-        <Space wrap>
+        <Space size={6} style={{ flexShrink: 0 }}>
           <Button
+            size="small"
             icon={<ReloadOutlined />}
             loading={schemaLoading}
             onClick={loadSchemaAndCollections}
-            style={{ borderRadius: 6 }}
+            style={{ borderRadius: 6, fontSize: 12 }}
           >
             刷新 MDL
           </Button>
           <Button
+            size="small"
             type="primary"
             ghost
             icon={<SyncOutlined spin={syncingSchema} />}
             loading={syncingSchema}
             onClick={handleSyncFromDb}
-            style={{ borderRadius: 6 }}
+            style={{ borderRadius: 6, fontSize: 12 }}
           >
-            从数据库同步 MDL Schema
+            同步数据库 Schema
           </Button>
         </Space>
       </div>
 
-      {/* ─── Dual-Panel Compiler Workspace ───────────────────────────────── */}
-      <Row gutter={[16, 16]} style={{ flex: 1 }}>
-        {/* ══ LEFT PANEL: Real MDL Schema & Foreign Key Explorer ═══════════ */}
-        <Col xs={24} lg={10}>
-          <div
+      {/* ─── 2. Docked Full-Width IDE Intent Command Bar ──────────────────── */}
+      <div
+        style={{
+          background: "var(--openarp-surface)",
+          border: "1px solid var(--openarp-border)",
+          borderRadius: 8,
+          padding: "8px 12px",
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+          flexShrink: 0,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Select
+            size="small"
+            value={selectedModelName}
+            onChange={handleSelectModel}
+            style={{ width: 185, flexShrink: 0 }}
+            options={[
+              { value: "all", label: "全局域模型 (All)" },
+              ...resolvedModels.map((m) => ({
+                value: m.name,
+                label: m.name,
+              })),
+            ]}
+          />
+          <Input
+            ref={intentInputRef}
+            size="small"
+            value={intentText}
+            onChange={(e) => setIntentText(e.target.value)}
+            onPressEnter={() => handleCompileDiff()}
+            placeholder="输入修改意图或业务约束（Enter 编译）：例如「对金额超过 ¥500,000 的采购订单强制触发财务总监双签」..."
             style={{
-              height: '100%',
-              minHeight: 620,
-              background: 'var(--openarp-surface)',
-              border: '1px solid var(--openarp-border)',
-              borderRadius: 10,
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
+              flex: 1,
+              borderRadius: 6,
+              fontSize: 12.5,
+              background: "var(--openarp-surface-secondary)",
             }}
+            allowClear
+          />
+          <Button
+            size="small"
+            type="primary"
+            icon={<ThunderboltOutlined />}
+            loading={compiling}
+            onClick={handleCompileDiff}
+            style={{ borderRadius: 6, fontWeight: 600, flexShrink: 0, paddingInline: 14 }}
           >
-            {/* Left Panel Header */}
-            <div
-              style={{
-                padding: '12px 16px',
-                background: 'var(--openarp-surface-secondary)',
-                borderBottom: '1px solid var(--openarp-border)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
-              <Space size={8}>
-                <DatabaseOutlined style={{ color: 'var(--openarp-primary)' }} />
-                <Text strong style={{ fontSize: 13 }}>
-                  真实 MDL 本体与数据库集合
-                </Text>
-                <Badge
-                  count={resolvedModels.length}
-                  showZero
-                  style={{ backgroundColor: 'var(--openarp-primary)' }}
-                />
-              </Space>
-              <Tag style={{ margin: 0, fontSize: 11 }}>
-                外键关系 {resolvedRelationships.length} 条
-              </Tag>
-            </div>
+            {compiling ? "编译中..." : "编译差异 (Compile Diff)"}
+          </Button>
+        </div>
 
-            {/* Left Panel Body */}
-            <div
-              style={{
-                flex: 1,
-                padding: 14,
-                overflowY: 'auto',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 12,
-              }}
-            >
-              {schemaError && (
-                <Alert
-                  type="warning"
-                  showIcon
-                  message="MDL Schema 加载提示"
-                  description={schemaError}
-                  action={
-                    <Button size="small" onClick={loadSchemaAndCollections}>
-                      重试
-                    </Button>
-                  }
-                />
-              )}
-
-              {schemaLoading ? (
-                <div style={{ padding: 48, textAlign: 'center' }}>
-                  <Spin />
-                  <div style={{ marginTop: 10, fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
-                    正在拉取 /api/ai/semantic/schema 与 /api/collections...
-                  </div>
-                </div>
-              ) : resolvedModels.length === 0 ? (
-                <div style={{ padding: '40px 16px', textAlign: 'center' }}>
-                  <Empty
-                    image={Empty.PRESENTED_IMAGE_SIMPLE}
-                    description={
-                      <div>
-                        <Text strong style={{ display: 'block', marginBottom: 6 }}>
-                          暂无已同步的 MDL 实体模型
-                        </Text>
-                        <Text style={{ fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
-                          当前数据库集合或语义引擎尚无实体定义，请先从数据库同步 MDL Schema 或前往数据源接入。
-                        </Text>
-                      </div>
-                    }
-                  >
-                    <Space wrap>
-                      <Button
-                        type="primary"
-                        icon={<SyncOutlined />}
-                        loading={syncingSchema}
-                        onClick={handleSyncFromDb}
-                      >
-                        从数据库同步 MDL Schema
-                      </Button>
-                      <Button
-                        icon={<ApiOutlined />}
-                        onClick={() => navigate('/admin/data-sources')}
-                      >
-                        前往配置数据源
-                      </Button>
-                    </Space>
-                  </Empty>
-                </div>
-              ) : (
-                <>
-                  {/* MDL Entities Collapse */}
-                  <div>
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        fontWeight: 600,
-                        color: 'var(--openarp-text-tertiary)',
-                        textTransform: 'uppercase',
-                        display: 'block',
-                        marginBottom: 8,
-                      }}
-                    >
-                      MDL 实体模型映射 ({resolvedModels.length})
-                    </Text>
-                    <Collapse
-                      size="small"
-                      defaultActiveKey={resolvedModels.slice(0, 2).map((m) => m.name)}
-                      items={resolvedModels.map((model) => ({
-                        key: model.name,
-                        label: (
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-                            <Space size={6}>
-                              <Text strong style={{ fontSize: 12, fontFamily: 'monospace' }}>
-                                {model.name}
-                              </Text>
-                              {model.description && model.description !== model.name && (
-                                <Text style={{ fontSize: 11, color: 'var(--openarp-text-secondary)' }}>
-                                  {model.description}
-                                </Text>
-                              )}
-                            </Space>
-                            <Tag style={{ margin: 0, fontSize: 10 }}>
-                              {model.columns?.length || 0} 字段
-                            </Tag>
-                          </div>
-                        ),
-                        children: (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                            {(model.columns || []).length === 0 ? (
-                              <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>
-                                暂无字段定义
-                              </Text>
-                            ) : (
-                              model.columns.map((col) => {
-                                const isPk = Boolean(col.primaryKey || col.isPk || col.name === model.primaryKey);
-                                const isFk = Boolean(col.isFk || col.target);
-                                return (
-                                  <div
-                                    key={col.name}
-                                    style={{
-                                      display: 'flex',
-                                      justifyContent: 'space-between',
-                                      alignItems: 'center',
-                                      padding: '4px 8px',
-                                      borderRadius: 6,
-                                      background: 'var(--openarp-surface-secondary)',
-                                      border: '1px solid var(--openarp-border-subtle)',
-                                      fontSize: 11,
-                                    }}
-                                  >
-                                    <Space size={6}>
-                                      {isPk && (
-                                        <Tooltip title="Primary Key">
-                                          <KeyOutlined style={{ color: '#f59e0b' }} />
-                                        </Tooltip>
-                                      )}
-                                      {isFk && (
-                                        <Tooltip title={`Foreign Key -> ${col.target || 'related'}`}>
-                                          <LinkOutlined style={{ color: '#10b981' }} />
-                                        </Tooltip>
-                                      )}
-                                      <Text style={{ fontFamily: 'monospace', fontWeight: 600, fontSize: 11 }}>
-                                        {col.name}
-                                      </Text>
-                                      {col.target && (
-                                        <Tag color="green" style={{ margin: 0, fontSize: 10 }}>
-                                          → {col.target}
-                                        </Tag>
-                                      )}
-                                    </Space>
-                                    <Tag style={{ margin: 0, fontSize: 10, fontFamily: 'monospace' }}>
-                                      {col.type}
-                                    </Tag>
-                                  </div>
-                                );
-                              })
-                            )}
-                          </div>
-                        ),
-                      }))}
-                    />
-                  </div>
-
-                  {/* Foreign Key & Semantic Relationships */}
-                  <div>
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        fontWeight: 600,
-                        color: 'var(--openarp-text-tertiary)',
-                        textTransform: 'uppercase',
-                        display: 'block',
-                        marginBottom: 8,
-                      }}
-                    >
-                      外键与语义拓扑关系 ({resolvedRelationships.length})
-                    </Text>
-                    {resolvedRelationships.length === 0 ? (
-                      <div
-                        style={{
-                          padding: '10px 12px',
-                          borderRadius: 6,
-                          background: 'var(--openarp-surface-secondary)',
-                          border: '1px dashed var(--openarp-border)',
-                          fontSize: 11,
-                          color: 'var(--openarp-text-tertiary)',
-                        }}
-                      >
-                        当前 MDL Schema 暂无显式外键关系
-                      </div>
-                    ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        {resolvedRelationships.map((rel, idx) => (
-                          <div
-                            key={rel.name || idx}
-                            style={{
-                              padding: '8px 10px',
-                              borderRadius: 6,
-                              background: 'var(--openarp-surface-secondary)',
-                              border: '1px solid var(--openarp-border-subtle)',
-                              fontSize: 11,
-                            }}
-                          >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                              <Space size={6}>
-                                <LinkOutlined style={{ color: 'var(--openarp-primary)' }} />
-                                <Text strong style={{ fontSize: 11, fontFamily: 'monospace' }}>
-                                  {(rel.models || []).join(' ↔ ')}
-                                </Text>
-                              </Space>
-                              {rel.joinType && (
-                                <Tag color="blue" style={{ margin: 0, fontSize: 10 }}>
-                                  {rel.joinType}
-                                </Tag>
-                              )}
-                            </div>
-                            {rel.condition && (
-                              <div
-                                style={{
-                                  marginTop: 4,
-                                  fontFamily: 'monospace',
-                                  fontSize: 10,
-                                  color: 'var(--openarp-text-secondary)',
-                                }}
-                              >
-                                {rel.condition}
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
-
-              <Divider style={{ margin: '4px 0' }} />
-
-              {/* Semantic Ask Verification Probe (/api/ai/semantic/ask) */}
-              <div>
-                <Text
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 600,
-                    color: 'var(--openarp-text-tertiary)',
-                    textTransform: 'uppercase',
-                    display: 'block',
-                    marginBottom: 6,
-                  }}
-                >
-                  MDL 语义引擎探针 (Semantic Ask Dry-Run)
-                </Text>
-                <Space.Compact style={{ width: '100%' }}>
-                  <Input
-                    size="small"
-                    prefix={<SearchOutlined style={{ color: 'var(--openarp-text-tertiary)' }} />}
-                    placeholder="用自然语言验证当前 MDL 映射（如：统计高风险客户授信总额）"
-                    value={semanticQuery}
-                    onChange={(e) => setSemanticQuery(e.target.value)}
-                    onPressEnter={handleSemanticAsk}
-                  />
-                  <Button
-                    size="small"
-                    type="primary"
-                    loading={askingSemantic}
-                    onClick={handleSemanticAsk}
-                  >
-                    验证
-                  </Button>
-                </Space.Compact>
-
-                {semanticResult && (
-                  <div
-                    style={{
-                      marginTop: 8,
-                      padding: 10,
-                      borderRadius: 6,
-                      background: 'var(--openarp-surface-secondary)',
-                      border: '1px solid var(--openarp-border-subtle)',
-                      fontSize: 11,
-                    }}
-                  >
-                    {semanticResult.sql && (
-                      <pre
-                        style={{
-                          margin: '0 0 6px',
-                          padding: 8,
-                          borderRadius: 4,
-                          background: isDark ? '#111113' : '#f1f5f9',
-                          color: 'var(--openarp-text-primary)',
-                          fontSize: 11,
-                          overflowX: 'auto',
-                        }}
-                      >
-                        {semanticResult.sql}
-                      </pre>
-                    )}
-                    <Text style={{ fontSize: 11, color: 'var(--openarp-text-secondary)' }}>
-                      {semanticResult.answer ||
-                        semanticResult.summary ||
-                        semanticResult.explanation ||
-                        (Array.isArray(semanticResult.rows)
-                          ? `Dry-Run 成功，返回 ${semanticResult.rows.length} 行预览数据`
-                          : '语义解析完成')}
-                    </Text>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </Col>
-
-        {/* ══ RIGHT PANEL: Natural Language Constraint Compiler & Diff ════ */}
-        <Col xs={24} lg={14}>
-          <div
-            style={{
-              height: '100%',
-              minHeight: 620,
-              background: 'var(--openarp-surface)',
-              border: '1px solid var(--openarp-border)',
-              borderRadius: 10,
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
-            }}
-          >
-            {/* Right Panel Header */}
-            <div
-              style={{
-                padding: '12px 16px',
-                background: 'var(--openarp-surface-secondary)',
-                borderBottom: '1px solid var(--openarp-border)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 8,
-              }}
-            >
-              <Space size={8}>
-                <CodeOutlined style={{ color: '#7c3aed' }} />
-                <Text strong style={{ fontSize: 13 }}>
-                  自然语言约束编译器 · Git Diff & 形式化求解器
-                </Text>
-              </Space>
-
-              <Space size={8}>
-                {compileResult && (
-                  <Tag
-                    color={conflicts.length > 0 ? 'error' : 'success'}
-                    icon={conflicts.length > 0 ? <CloseCircleOutlined /> : <CheckCircleOutlined />}
-                    style={{ margin: 0 }}
-                  >
-                    Solver: {conflicts.length > 0 ? `${conflicts.length} 冲突阻断` : '0 冲突 (SAT)'}
-                  </Tag>
-                )}
-                {driftReport && (
-                  <Tag
-                    color={hasBlockingDrift || driftReport.hasDrift ? 'warning' : 'success'}
-                    icon={<SafetyCertificateOutlined />}
-                    style={{ margin: 0 }}
-                  >
-                    DriftGuard: {hasBlockingDrift ? '阻断' : driftReport.hasDrift ? '有告警' : '通过'}
-                  </Tag>
-                )}
-              </Space>
-            </div>
-
-            {/* Right Panel Body */}
-            <div
-              style={{
-                flex: 1,
-                padding: 16,
-                overflowY: 'auto',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 14,
-              }}
-            >
-              {/* Constraint Input Section */}
-              <div>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 8,
-                    marginBottom: 8,
-                  }}
-                >
-                  <Text strong style={{ fontSize: 12 }}>
-                    输入业务约束规则 / 意图声明
-                  </Text>
-                  <Space size={6}>
-                    <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>作用域:</Text>
-                    <Select
-                      size="small"
-                      style={{ minWidth: 160 }}
-                      value={selectedModelName}
-                      onChange={setSelectedModelName}
-                      options={[
-                        { value: 'all', label: '全局 MDL 域模型' },
-                        ...resolvedModels.map((m) => ({
-                          value: m.name,
-                          label: m.name,
-                        })),
-                      ]}
-                    />
-                  </Space>
-                </div>
-
-                <TextArea
-                  rows={4}
-                  value={intentText}
-                  onChange={(e) => setIntentText(e.target.value)}
-                  placeholder="例如：当采购订单金额超过 ¥500,000 且供应商信用等级低于 B 级时，禁止自动执行放行动作，必须升级至财务总监审批..."
-                  style={{
-                    fontFamily: 'inherit',
-                    borderRadius: 8,
-                  }}
-                />
-
-                {/* Quick Example Prompt Chips */}
-                <div
-                  style={{
-                    marginTop: 8,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: 8,
-                  }}
-                >
-                  <Space size={6} wrap>
-                    <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>
-                      <BulbOutlined /> 快捷示例:
-                    </Text>
-                    {CONSTRAINT_INTENT_EXAMPLES.map((ex) => (
-                      <Tag
-                        key={ex.label}
-                        style={{
-                          cursor: 'pointer',
-                          margin: 0,
-                          fontSize: 11,
-                          borderRadius: 4,
-                        }}
-                        onClick={() => setIntentText(ex.prompt)}
-                      >
-                        {ex.label}
-                      </Tag>
-                    ))}
-                  </Space>
-
-                  <Button
-                    type="primary"
-                    icon={<ThunderboltOutlined />}
-                    loading={compiling}
-                    onClick={handleCompileDiff}
-                    style={{ borderRadius: 6, fontWeight: 600 }}
-                  >
-                    编译 Diff
-                  </Button>
-                </div>
-              </div>
-
-              {compileError && (
-                <Alert
-                  type="error"
-                  showIcon
-                  message="约束编译请求失败"
-                  description={compileError}
-                />
-              )}
-
-              {publishResult && (
-                <Alert
-                  type="success"
-                  showIcon
-                  icon={<RocketOutlined />}
-                  message={publishResult.message || '增量编译并热发布成功'}
-                  description={
-                    <Space wrap size={12} style={{ fontSize: 12 }}>
-                      {publishResult.version && <span>发布版本: <strong>{publishResult.version}</strong></span>}
-                      {publishResult.provenanceHash && (
-                        <span>
-                          存证 Hash: <code>{publishResult.provenanceHash}</code>
-                        </span>
-                      )}
-                      {typeof publishResult.activeRulesCount === 'number' && (
-                        <span>生效约束: {publishResult.activeRulesCount} 条</span>
-                      )}
-                    </Space>
-                  }
-                />
-              )}
-
-              {/* Git-Style Diff View */}
-              <div
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <Text style={{ fontSize: 11, color: "var(--openarp-text-tertiary)" }}>
+              <BulbOutlined /> 快捷约束模板:
+            </Text>
+            {CONSTRAINT_INTENT_EXAMPLES.map((ex) => (
+              <Tag
+                key={ex.label}
+                onClick={() => {
+                  setIntentText(ex.prompt);
+                  intentInputRef.current?.focus();
+                }}
                 style={{
-                  border: '1px solid var(--openarp-border)',
-                  borderRadius: 8,
-                  overflow: 'hidden',
+                  margin: 0,
+                  cursor: "pointer",
+                  fontSize: 11,
+                  borderRadius: 4,
+                  background: "var(--openarp-surface-secondary)",
                 }}
               >
-                <div
-                  style={{
-                    padding: '8px 12px',
-                    background: 'var(--openarp-surface-secondary)',
-                    borderBottom: '1px solid var(--openarp-border)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                  }}
-                >
-                  <Space size={6}>
-                    <BranchesOutlined style={{ color: 'var(--openarp-primary)' }} />
-                    <Text strong style={{ fontSize: 12 }}>
-                      Git 风格约束 Diff 视图
-                    </Text>
-                  </Space>
-                  {compileResult?.compileId && (
-                    <Text style={{ fontSize: 11, fontFamily: 'monospace', color: 'var(--openarp-text-tertiary)' }}>
-                      compileId: {compileResult.compileId}
-                    </Text>
-                  )}
+                + {ex.label}
+              </Tag>
+            ))}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {compileError && (
+              <Text type="danger" style={{ fontSize: 11 }}>
+                编译异常: {compileError}
+              </Text>
+            )}
+            {compileResult && (
+              <Space size={4}>
+                <Tag color={conflicts.length > 0 ? "error" : "success"} style={{ margin: 0, fontSize: 11 }}>
+                  {conflicts.length > 0 ? `冲突 ${conflicts.length} 项` : "ConstraintSolver 通过"}
+                </Tag>
+                <Tag color={hasBlockingDrift ? "error" : "blue"} style={{ margin: 0, fontSize: 11 }}>
+                  {hasBlockingDrift ? "存在破坏性漂移" : "防漂移通过"}
+                </Tag>
+              </Space>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {schemaError && (
+        <Alert
+          type="error"
+          showIcon
+          banner
+          message={schemaError}
+          action={
+            <Button size="small" onClick={loadSchemaAndCollections}>
+              重试
+            </Button>
+          }
+        />
+      )}
+
+      {/* ─── 3. 3-Pane IDE Workspace ──────────────────────────────────────── */}
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          gap: 10,
+          overflow: "hidden",
+        }}
+      >
+        {/* ══ PANE 1: Left MDL Model Explorer ═════════════════════════════ */}
+        <div
+          style={{
+            width: explorerCollapsed ? 42 : 228,
+            flexShrink: 0,
+            background: "var(--openarp-surface)",
+            border: "1px solid var(--openarp-border)",
+            borderRadius: 8,
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+            transition: "width 0.18s ease",
+          }}
+        >
+          <div
+            style={{
+              height: 36,
+              padding: explorerCollapsed ? "0 8px" : "0 10px",
+              borderBottom: "1px solid var(--openarp-border)",
+              background: "var(--openarp-surface-secondary)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: explorerCollapsed ? "center" : "space-between",
+              flexShrink: 0,
+            }}
+          >
+            {!explorerCollapsed && (
+              <Text strong style={{ fontSize: 12 }}>
+                MDL 模型 ({explorerModels.length})
+              </Text>
+            )}
+            <Tooltip title={explorerCollapsed ? "展开模型浏览器" : "收起模型浏览器"}>
+              <Button
+                type="text"
+                size="small"
+                icon={explorerCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+                onClick={() => setExplorerCollapsed((v) => !v)}
+              />
+            </Tooltip>
+          </div>
+
+          {!explorerCollapsed && (
+            <>
+              <div
+                style={{
+                  padding: "8px 8px 6px",
+                  borderBottom: "1px solid var(--openarp-border-subtle)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                  flexShrink: 0,
+                }}
+              >
+                <Input
+                  size="small"
+                  prefix={<SearchOutlined style={{ color: "var(--openarp-text-tertiary)" }} />}
+                  placeholder="筛选实体表..."
+                  value={explorerSearch}
+                  onChange={(e) => setExplorerSearch(e.target.value)}
+                  allowClear
+                />
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <Text style={{ fontSize: 11, color: "var(--openarp-text-secondary)" }}>
+                    隐藏系统底层表
+                  </Text>
+                  <Switch
+                    size="small"
+                    checked={hideSystemTables}
+                    onChange={setHideSystemTables}
+                  />
                 </div>
-
-                {compiling ? (
-                  <div style={{ padding: 36, textAlign: 'center' }}>
-                    <Spin />
-                    <div style={{ marginTop: 8, fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
-                      正在调用后端约束编译器与 ConstraintSolver 生成增量 Diff...
-                    </div>
-                  </div>
-                ) : !compileResult ? (
-                  <div style={{ padding: 28, textAlign: 'center' }}>
-                    <Text style={{ fontSize: 12, color: 'var(--openarp-text-tertiary)' }}>
-                      在上方输入自然语言业务约束并点击「编译 Diff」，此处将实时呈现由后端返回的真实约束 Diff（+ 新增 / - 变更）。
-                    </Text>
-                  </div>
-                ) : gitDiffLines.length === 0 ? (
-                  <div style={{ padding: 24, textAlign: 'center' }}>
-                    <Text style={{ fontSize: 12, color: 'var(--openarp-text-secondary)' }}>
-                      {compileResult.summary || '编译完成，当前意图未产生结构性 Diff 变更。'}
-                    </Text>
-                  </div>
-                ) : (
-                  <div
-                    style={{
-                      fontFamily: "'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace",
-                      fontSize: 12,
-                      lineHeight: 1.6,
-                      maxHeight: 260,
-                      overflowY: 'auto',
-                      background: isDark ? '#111113' : '#fafafa',
-                    }}
-                  >
-                    {compileResult.summary && (
-                      <div
-                        style={{
-                          padding: '6px 12px',
-                          borderBottom: '1px solid var(--openarp-border-subtle)',
-                          fontFamily: 'inherit',
-                          fontSize: 11,
-                          color: 'var(--openarp-text-secondary)',
-                        }}
-                      >
-                        {compileResult.summary}
-                      </div>
-                    )}
-                    {gitDiffLines.map((line, idx) => {
-                      const bg =
-                        line.type === 'add'
-                          ? diffColors.addBg
-                          : line.type === 'remove'
-                          ? diffColors.removeBg
-                          : line.type === 'hunk'
-                          ? diffColors.hunkBg
-                          : 'transparent';
-                      const color =
-                        line.type === 'add'
-                          ? diffColors.addText
-                          : line.type === 'remove'
-                          ? diffColors.removeText
-                          : line.type === 'hunk'
-                          ? diffColors.hunkText
-                          : 'var(--openarp-text-secondary)';
-                      const prefixIcon =
-                        line.type === 'add' ? (
-                          <PlusOutlined style={{ fontSize: 10, marginRight: 8 }} />
-                        ) : line.type === 'remove' ? (
-                          <MinusOutlined style={{ fontSize: 10, marginRight: 8 }} />
-                        ) : null;
-
-                      return (
-                        <div
-                          key={idx}
-                          style={{
-                            padding: '3px 12px',
-                            background: bg,
-                            color,
-                            display: 'flex',
-                            alignItems: 'flex-start',
-                            whiteSpace: 'pre-wrap',
-                            wordBreak: 'break-word',
-                          }}
-                        >
-                          <span style={{ userSelect: 'none', flexShrink: 0, width: 18 }}>
-                            {prefixIcon || (line.type === 'hunk' ? '' : ' ')}
-                          </span>
-                          <span>{line.text}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
 
-              {/* ConstraintSolver Conflicts & SemanticDriftGuard Panels */}
-              {compileResult && (
-                <Row gutter={[12, 12]}>
-                  {/* ConstraintSolver */}
-                  <Col xs={24} md={12}>
-                    <div
-                      style={{
-                        height: '100%',
-                        padding: 12,
-                        borderRadius: 8,
-                        background: 'var(--openarp-surface-secondary)',
-                        border:
-                          conflicts.length > 0
-                            ? '1px solid #ef4444'
-                            : '1px solid var(--openarp-border-subtle)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                        <Space size={6}>
-                          <SafetyCertificateOutlined
-                            style={{ color: conflicts.length > 0 ? '#ef4444' : '#10b981' }}
-                          />
-                          <Text strong style={{ fontSize: 12 }}>
-                            ConstraintSolver 冲突检测
-                          </Text>
-                        </Space>
-                        <Tag color={conflicts.length > 0 ? 'error' : 'success'} style={{ margin: 0, fontSize: 10 }}>
-                          {conflicts.length} 项
-                        </Tag>
-                      </div>
+              <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: 6 }}>
+                <div
+                  onClick={() => handleSelectModel("all")}
+                  style={{
+                    padding: "6px 8px",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                    marginBottom: 4,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    background:
+                      selectedModelName === "all"
+                        ? isDark
+                          ? "rgba(59,130,246,0.18)"
+                          : "#eff6ff"
+                        : "transparent",
+                    color: selectedModelName === "all" ? "#3b82f6" : "var(--openarp-text-primary)",
+                    fontSize: 12,
+                    fontWeight: selectedModelName === "all" ? 600 : 500,
+                  }}
+                >
+                  <span>🌐 全部业务全景</span>
+                  <span style={{ fontSize: 11, opacity: 0.7 }}>{explorerModels.length}</span>
+                </div>
 
-                      {conflicts.length === 0 ? (
-                        <Text style={{ fontSize: 11, color: '#10b981' }}>
-                          ✓ 形式化约束求解通过：无数学互斥、死锁或阴影覆盖规则，允许热发布。
-                        </Text>
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                          <Alert
-                            type="error"
-                            showIcon
-                            message="检测到约束冲突，已禁止发布"
-                            style={{ padding: '6px 10px', fontSize: 11 }}
-                          />
-                          {conflicts.map((c, idx) => (
-                            <div
-                              key={idx}
-                              style={{
-                                padding: '8px 10px',
-                                borderRadius: 6,
-                                background: 'var(--openarp-surface)',
-                                border: '1px solid rgba(239,68,68,0.35)',
-                                fontSize: 11,
-                              }}
-                            >
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                                <Text strong style={{ fontFamily: 'monospace', fontSize: 11 }}>
-                                  {c.ruleA} × {c.ruleB}
-                                </Text>
-                                <Tag color="error" style={{ margin: 0, fontSize: 10 }}>
-                                  {c.conflictType} ({c.severity})
-                                </Tag>
-                              </div>
-                              <div style={{ color: 'var(--openarp-text-secondary)', marginBottom: 6 }}>
-                                {c.description}
-                              </div>
-                              {c.suggestedFix && (
-                                <div
-                                  style={{
-                                    padding: '6px 8px',
-                                    borderRadius: 4,
-                                    background: isDark ? 'rgba(59,130,246,0.12)' : '#eff6ff',
-                                    color: isDark ? '#93c5fd' : '#1e40af',
-                                  }}
-                                >
-                                  <div>修正建议: {c.suggestedFix}</div>
-                                  <Button
-                                    type="link"
-                                    size="small"
-                                    style={{ padding: 0, height: 'auto', fontSize: 11, marginTop: 2 }}
-                                    onClick={() =>
-                                      setIntentText((prev) =>
-                                        prev ? `${prev}\n[冲突修正]: ${c.suggestedFix}` : c.suggestedFix || '',
-                                      )
-                                    }
-                                  >
-                                    采纳建议到编译器输入框 →
-                                  </Button>
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </Col>
-
-                  {/* SemanticDriftGuard */}
-                  <Col xs={24} md={12}>
-                    <div
-                      style={{
-                        height: '100%',
-                        padding: 12,
-                        borderRadius: 8,
-                        background: 'var(--openarp-surface-secondary)',
-                        border: hasBlockingDrift
-                          ? '1px solid #ef4444'
-                          : driftReport?.hasDrift
-                          ? '1px solid #f59e0b'
-                          : '1px solid var(--openarp-border-subtle)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                        <Space size={6}>
-                          <WarningOutlined
+                {schemaLoading ? (
+                  <div style={{ padding: 24, textAlign: "center" }}>
+                    <Spin size="small" />
+                  </div>
+                ) : (
+                  explorerModels.map((m) => {
+                    const isSelected = selectedModelName === m.name;
+                    const ruleCount = activeBlueprintRules.filter((r) =>
+                      r.relatedEntities?.includes(m.name),
+                    ).length;
+                    return (
+                      <div
+                        key={m.name}
+                        onClick={() => handleSelectModel(m.name)}
+                        style={{
+                          padding: "6px 8px",
+                          borderRadius: 6,
+                          cursor: "pointer",
+                          marginBottom: 2,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 6,
+                          background: isSelected
+                            ? isDark
+                              ? "rgba(59,130,246,0.18)"
+                              : "#eff6ff"
+                            : "transparent",
+                          borderLeft: isSelected ? "2px solid #3b82f6" : "2px solid transparent",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                          <DatabaseOutlined
                             style={{
-                              color: hasBlockingDrift
-                                ? '#ef4444'
-                                : driftReport?.hasDrift
-                                ? '#f59e0b'
-                                : '#10b981',
+                              fontSize: 11,
+                              color: isSelected ? "#3b82f6" : "var(--openarp-text-tertiary)",
+                              flexShrink: 0,
                             }}
                           />
-                          <Text strong style={{ fontSize: 12 }}>
-                            SemanticDriftGuard 防漂移守卫
+                          <Text
+                            ellipsis
+                            style={{
+                              fontSize: 12,
+                              fontFamily: "monospace",
+                              fontWeight: isSelected ? 600 : 400,
+                              color: isSelected ? "#3b82f6" : "var(--openarp-text-primary)",
+                            }}
+                          >
+                            {m.name}
+                          </Text>
+                        </div>
+                        <Space size={4} style={{ flexShrink: 0 }}>
+                          {ruleCount > 0 && (
+                            <span
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: "50%",
+                                background: "#8b5cf6",
+                                display: "inline-block",
+                              }}
+                              title={`${ruleCount} 条规则`}
+                            />
+                          )}
+                          <Text style={{ fontSize: 10, color: "var(--openarp-text-tertiary)", fontFamily: "monospace" }}>
+                            {m.columns?.length || 0}
                           </Text>
                         </Space>
-                        <Tag
-                          color={
-                            !driftReport
-                              ? 'default'
-                              : hasBlockingDrift
-                              ? 'error'
-                              : driftReport.hasDrift
-                              ? 'warning'
-                              : 'success'
-                          }
-                          style={{ margin: 0, fontSize: 10 }}
-                        >
-                          {!driftReport
-                            ? '待检测'
-                            : hasBlockingDrift
-                            ? '阻断'
-                            : driftReport.hasDrift
-                            ? '存在警告'
-                            : '安全'}
-                        </Tag>
                       </div>
-
-                      {!driftReport ? (
-                        <Text style={{ fontSize: 11, color: 'var(--openarp-text-tertiary)' }}>
-                          后端暂未返回 driftReport 详情。
-                        </Text>
-                      ) : !driftReport.hasDrift &&
-                        (!driftReport.warnings || driftReport.warnings.length === 0) &&
-                        (!driftReport.violations || driftReport.violations.length === 0) ? (
-                        <Text style={{ fontSize: 11, color: '#10b981' }}>
-                          ✓ {driftReport.summary || '未检测到核心实体丢失、字段破坏性变更或高危规则降级。'}
-                        </Text>
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11 }}>
-                          {driftReport.summary && (
-                            <Text style={{ fontSize: 11, color: 'var(--openarp-text-primary)' }}>
-                              {driftReport.summary}
-                            </Text>
-                          )}
-                          {(driftReport.droppedEntities || []).map((ent) => (
-                            <Tag key={ent} color="error" style={{ margin: 0 }}>
-                              丢失实体: {ent}
-                            </Tag>
-                          ))}
-                          {(driftReport.breakingFieldChanges || []).map((bf, i) => (
-                            <div key={i} style={{ color: '#ef4444' }}>
-                              • [{bf.entity}.{bf.field}] {bf.issue}
-                            </div>
-                          ))}
-                          {(driftReport.weakenedRules || []).map((wr, i) => (
-                            <div key={i} style={{ color: '#f59e0b' }}>
-                              • 规则降级 [{wr.code}]: {wr.from} → {wr.to} ({wr.reason})
-                            </div>
-                          ))}
-                          {(driftReport.violations || []).map((v, i) => (
-                            <div key={i} style={{ color: v.severity === 'error' ? '#ef4444' : '#f59e0b' }}>
-                              • [{v.type}] {v.message}
-                            </div>
-                          ))}
-                          {(driftReport.warnings || []).map((w, i) => (
-                            <div key={i} style={{ color: 'var(--openarp-text-secondary)' }}>
-                              • {w}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </Col>
-                </Row>
-              )}
-            </div>
-
-            {/* Right Panel Footer: Hot Publish Action */}
-            <div
-              style={{
-                padding: '12px 16px',
-                background: 'var(--openarp-surface-secondary)',
-                borderTop: '1px solid var(--openarp-border)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 10,
-              }}
-            >
-              <Text style={{ fontSize: 11, color: 'var(--openarp-text-secondary)' }}>
-                {!compileResult
-                  ? '请先运行「编译 Diff」完成约束求解与防漂移校验'
-                  : conflicts.length > 0
-                  ? '⚠️ 存在冲突规则，请按 ConstraintSolver 建议修正并重新编译后发布'
-                  : hasBlockingDrift
-                  ? '⚠️ SemanticDriftGuard 检测到破坏性漂移，已禁止热发布'
-                  : '✓ 约束求解与防漂移校验均已通过，可执行增量热发布'}
-              </Text>
-
-              <Space>
-                {compileResult && (
-                  <Button
-                    size="middle"
-                    onClick={() => {
-                      setCompileResult(null);
-                      setPublishResult(null);
-                      setCompileError(null);
-                    }}
-                  >
-                    清空结果
-                  </Button>
+                    );
+                  })
                 )}
-                <Tooltip
-                  title={
-                    !compileResult
-                      ? '请先编译 Diff'
-                      : conflicts.length > 0
-                      ? 'ConstraintSolver 检测到约束冲突，禁止发布'
-                      : hasBlockingDrift
-                      ? 'SemanticDriftGuard 检测到阻断性漂移，禁止发布'
-                      : '增量发布至运行时约束引擎并刷新 MDL'
-                  }
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* ══ PANE 2: Center Visual ER Graph & Entity Inspector ═══════════ */}
+        <div
+          style={{
+            flex: 1,
+            minWidth: 0,
+            background: "var(--openarp-surface)",
+            border: "1px solid var(--openarp-border)",
+            borderRadius: 8,
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+          }}
+        >
+          {/* Center Toolbar */}
+          <div
+            style={{
+              height: 38,
+              padding: "0 12px",
+              borderBottom: "1px solid var(--openarp-border)",
+              background: "var(--openarp-surface-secondary)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              flexShrink: 0,
+            }}
+          >
+            <Segmented
+              size="small"
+              value={centerViewMode}
+              onChange={(v) => setCenterViewMode(v as "er" | "fields")}
+              options={[
+                {
+                  value: "er",
+                  label: (
+                    <Space size={4}>
+                      <ApartmentOutlined />
+                      <span>ER 关系图谱</span>
+                    </Space>
+                  ),
+                },
+                {
+                  value: "fields",
+                  label: (
+                    <Space size={4}>
+                      <TableOutlined />
+                      <span>字段与规则明细</span>
+                    </Space>
+                  ),
+                },
+              ]}
+            />
+
+            {inspectedModel && (
+              <Space size={6}>
+                <Tag color="blue" style={{ margin: 0, fontFamily: "monospace", fontSize: 11 }}>
+                  当前聚焦: {inspectedModel.name}
+                </Tag>
+                <Button
+                  size="small"
+                  icon={<EditOutlined />}
+                  onClick={() => handleStartConstraintForModel(inspectedModel.name)}
+                  style={{ fontSize: 11 }}
                 >
-                  <Button
-                    type="primary"
-                    size="middle"
-                    icon={<RocketOutlined />}
-                    disabled={!canPublish}
-                    loading={publishing}
-                    onClick={handleHotPublish}
-                    style={{ borderRadius: 6, fontWeight: 600 }}
-                  >
-                    增量编译并热发布
-                  </Button>
-                </Tooltip>
+                  为此表添加约束
+                </Button>
+                <Button
+                  size="small"
+                  icon={<SearchOutlined />}
+                  onClick={() => handleProbeSemanticForModel(inspectedModel.name)}
+                  style={{ fontSize: 11 }}
+                >
+                  语义查数
+                </Button>
               </Space>
-            </div>
+            )}
           </div>
-        </Col>
-      </Row>
+
+          {/* Center Body */}
+          <div style={{ flex: 1, minHeight: 0, overflow: "hidden", position: "relative" }}>
+            {centerViewMode === "er" ? (
+              <BlueprintErGraph
+                models={explorerModels}
+                relationships={resolvedRelationships}
+                rules={activeBlueprintRules}
+                selectedModelName={selectedModelName}
+                onSelectModel={handleSelectModel}
+                isDark={isDark}
+              />
+            ) : !inspectedModel ? (
+              <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <Empty description="请在左侧选择一个实体模型" />
+              </div>
+            ) : (
+              <div style={{ height: "100%", overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div>
+                    <Text strong style={{ fontSize: 14, fontFamily: "monospace" }}>
+                      {inspectedModel.name}
+                    </Text>
+                    {inspectedModel.description && (
+                      <Text style={{ fontSize: 12, color: "var(--openarp-text-secondary)", marginLeft: 8 }}>
+                        {inspectedModel.description}
+                      </Text>
+                    )}
+                  </div>
+                  <Tag style={{ margin: 0, fontSize: 11 }}>
+                    {inspectedModel.columns?.length || 0} 字段
+                  </Tag>
+                </div>
+
+                <Table
+                  size="small"
+                  pagination={false}
+                  rowKey="name"
+                  dataSource={inspectedModel.columns || []}
+                  columns={[
+                    {
+                      title: "字段名",
+                      dataIndex: "name",
+                      key: "name",
+                      render: (name: string, col: MdlColumn) => (
+                        <Space size={4}>
+                          {Boolean(col.primaryKey || col.isPk || name === "id") && (
+                            <KeyOutlined style={{ color: "#f59e0b", fontSize: 11 }} />
+                          )}
+                          {Boolean(col.isFk || col.target) && (
+                            <LinkOutlined style={{ color: "#3b82f6", fontSize: 11 }} />
+                          )}
+                          <Text style={{ fontFamily: "monospace", fontSize: 12 }}>{name}</Text>
+                        </Space>
+                      ),
+                    },
+                    {
+                      title: "类型",
+                      dataIndex: "type",
+                      key: "type",
+                      width: 110,
+                      render: (t: string) => (
+                        <Tag style={{ margin: 0, fontFamily: "monospace", fontSize: 11 }}>{t}</Tag>
+                      ),
+                    },
+                    {
+                      title: "外键映射",
+                      dataIndex: "target",
+                      key: "target",
+                      width: 140,
+                      render: (target?: string) =>
+                        target ? (
+                          <Tag color="blue" style={{ margin: 0, fontFamily: "monospace", fontSize: 11 }}>
+                            → {target}
+                          </Tag>
+                        ) : (
+                          <Text style={{ color: "var(--openarp-text-tertiary)", fontSize: 11 }}>—</Text>
+                        ),
+                    },
+                    {
+                      title: "语义说明",
+                      dataIndex: "description",
+                      key: "description",
+                      render: (desc?: string) => (
+                        <Text style={{ fontSize: 11.5, color: "var(--openarp-text-secondary)" }}>
+                          {desc || "—"}
+                        </Text>
+                      ),
+                    },
+                  ]}
+                />
+
+                {/* Active Rules for this Entity */}
+                <div>
+                  <Text strong style={{ fontSize: 12, display: "block", marginBottom: 6 }}>
+                    <SafetyCertificateOutlined style={{ color: "#8b5cf6", marginRight: 6 }} />
+                    关联业务约束规则
+                  </Text>
+                  {activeBlueprintRules.filter(
+                    (r) => !r.relatedEntities || r.relatedEntities.includes(inspectedModel.name),
+                  ).length === 0 ? (
+                    <div
+                      style={{
+                        padding: 12,
+                        borderRadius: 6,
+                        border: "1px dashed var(--openarp-border)",
+                        fontSize: 12,
+                        color: "var(--openarp-text-tertiary)",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                      }}
+                    >
+                      <span>该实体暂未绑定专属业务约束</span>
+                      <Button
+                        size="small"
+                        type="link"
+                        onClick={() => handleStartConstraintForModel(inspectedModel.name)}
+                      >
+                        立即通过自然语言添加 →
+                      </Button>
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {activeBlueprintRules
+                        .filter((r) => !r.relatedEntities || r.relatedEntities.includes(inspectedModel.name))
+                        .map((rule) => (
+                          <div
+                            key={rule.code}
+                            style={{
+                              padding: "8px 10px",
+                              borderRadius: 6,
+                              border: "1px solid var(--openarp-border)",
+                              background: "var(--openarp-surface-secondary)",
+                              fontSize: 12,
+                            }}
+                          >
+                            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 2 }}>
+                              <Text strong style={{ fontFamily: "monospace", fontSize: 11.5 }}>
+                                {rule.code}
+                              </Text>
+                              <Tag color={rule.severity === "error" ? "red" : "orange"} style={{ margin: 0, fontSize: 10 }}>
+                                {rule.severity}
+                              </Tag>
+                            </div>
+                            <Text style={{ fontSize: 11.5, color: "var(--openarp-text-secondary)" }}>
+                              {rule.desc}
+                            </Text>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ══ PANE 3: Right Workbench (A2UI Preview / Diff / Semantic SQL) ═ */}
+        <div
+          style={{
+            width: 430,
+            flexShrink: 0,
+            background: "var(--openarp-surface)",
+            border: "1px solid var(--openarp-border)",
+            borderRadius: 8,
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+          }}
+        >
+          <Tabs
+            activeKey={rightTabKey}
+            onChange={setRightTabKey}
+            size="small"
+            tabBarStyle={{
+              margin: 0,
+              padding: "0 12px",
+              background: "var(--openarp-surface-secondary)",
+              borderBottom: "1px solid var(--openarp-border)",
+              height: 38,
+            }}
+            style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}
+            items={[
+              {
+                key: "preview",
+                label: (
+                  <span>
+                    <EyeOutlined /> A2UI 实时预览
+                  </span>
+                ),
+                children: (
+                  <div style={{ height: "calc(100vh - 265px)", overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+                    {activeBlueprintEntities.length === 0 ? (
+                      <Empty description="暂无可预览的实体模型" />
+                    ) : (
+                      <>
+                        {/* Entity Selector + Quick Stats */}
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                          <Select
+                            size="small"
+                            style={{ flex: 1 }}
+                            value={activePreviewEntity?.name}
+                            onChange={(val) => setPreviewEntityName(val)}
+                            options={activeBlueprintEntities.map((e) => ({
+                              value: e.name,
+                              label: `${e.label || e.name} (${e.name})`,
+                            }))}
+                          />
+                          <Tag color="geekblue" style={{ margin: 0, fontSize: 11 }}>
+                            {compileResult?.compiledSpec ? "已编译预览" : "当前 MDL 预览"}
+                          </Tag>
+                        </div>
+
+                        {/* Interactive A2UI Form Card */}
+                        {activePreviewEntity && (
+                          <div
+                            style={{
+                              border: "1px solid var(--openarp-border)",
+                              borderRadius: 8,
+                              padding: 12,
+                              background: "var(--openarp-surface-secondary)",
+                            }}
+                          >
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                              <Text strong style={{ fontSize: 12.5 }}>
+                                <FormOutlined style={{ marginRight: 6, color: "#3b82f6" }} />
+                                {activePreviewEntity.label || activePreviewEntity.name} · 交互表单预览
+                              </Text>
+                              <Text style={{ fontSize: 11, color: "var(--openarp-text-tertiary)", fontFamily: "monospace" }}>
+                                {parsedPreviewFields.length} 字段
+                              </Text>
+                            </div>
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                              {parsedPreviewFields.slice(0, 6).map((f) => (
+                                <div key={f.name}>
+                                  <Text style={{ fontSize: 11, color: "var(--openarp-text-secondary)", display: "block", marginBottom: 2 }}>
+                                    {f.description || f.name}
+                                    {f.required && <span style={{ color: "#ef4444" }}> *</span>}
+                                  </Text>
+                                  <Input
+                                    size="small"
+                                    placeholder={`${f.type}${f.target ? " → " + f.target : ""}`}
+                                    value={previewFormValues[f.name] ?? ""}
+                                    onChange={(e) =>
+                                      setPreviewFormValues((prev) => ({ ...prev, [f.name]: e.target.value }))
+                                    }
+                                    style={{ fontSize: 11.5 }}
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Actions Preview */}
+                        {activeBlueprintActions.length > 0 && (
+                          <div>
+                            <Text strong style={{ fontSize: 12, display: "block", marginBottom: 6 }}>
+                              <PartitionOutlined style={{ marginRight: 6, color: "#6366f1" }} />
+                              可执行动作与风控分级 ({activeBlueprintActions.length})
+                            </Text>
+                            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                              {activeBlueprintActions.map((act) => (
+                                <div
+                                  key={act.name}
+                                  onClick={() => setSelectedPreviewAction(act)}
+                                  style={{
+                                    padding: "8px 10px",
+                                    borderRadius: 6,
+                                    cursor: "pointer",
+                                    border:
+                                      selectedPreviewAction?.name === act.name
+                                        ? "1px solid #3b82f6"
+                                        : "1px solid var(--openarp-border)",
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    alignItems: "center",
+                                  }}
+                                >
+                                  <div>
+                                    <Text strong style={{ fontSize: 12 }}>{act.label || act.name}</Text>
+                                    {act.description && (
+                                      <Text style={{ fontSize: 11, color: "var(--openarp-text-secondary)", display: "block" }}>
+                                        {act.description}
+                                      </Text>
+                                    )}
+                                  </div>
+                                  <Tag
+                                    color={act.riskLevel === "high" ? "red" : act.riskLevel === "medium" ? "orange" : "green"}
+                                    style={{ margin: 0, fontSize: 10 }}
+                                  >
+                                    {act.riskLevel}
+                                  </Tag>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Active Rules Preview */}
+                        <div>
+                          <Text strong style={{ fontSize: 12, display: "block", marginBottom: 6 }}>
+                            <SafetyCertificateOutlined style={{ marginRight: 6, color: "#10b981" }} />
+                            生效约束规则 ({activeBlueprintRules.length})
+                          </Text>
+                          {activeBlueprintRules.length === 0 ? (
+                            <Text style={{ fontSize: 11.5, color: "var(--openarp-text-tertiary)" }}>
+                              暂无约束规则，可在上方命令栏输入自然语言生成。
+                            </Text>
+                          ) : (
+                            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                              {activeBlueprintRules.slice(0, 6).map((rule) => (
+                                <div
+                                  key={rule.code}
+                                  style={{
+                                    padding: "6px 10px",
+                                    borderRadius: 6,
+                                    border: conflictingRuleCodes.has(rule.code)
+                                      ? "1px solid #ef4444"
+                                      : "1px solid var(--openarp-border)",
+                                    fontSize: 11.5,
+                                  }}
+                                >
+                                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                                    <Text strong style={{ fontFamily: "monospace", fontSize: 11 }}>{rule.code}</Text>
+                                    <Tag color={rule.severity === "error" ? "red" : "orange"} style={{ margin: 0, fontSize: 10 }}>
+                                      {rule.severity}
+                                    </Tag>
+                                  </div>
+                                  <Text style={{ fontSize: 11, color: "var(--openarp-text-secondary)" }}>
+                                    {rule.desc}
+                                  </Text>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                key: "diff",
+                label: (
+                  <span>
+                    <BranchesOutlined /> 编译 Diff & 冲突
+                  </span>
+                ),
+                children: (
+                  <div style={{ height: "calc(100vh - 265px)", overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+                    {publishResult && (
+                      <Alert
+                        type="success"
+                        showIcon
+                        message={publishResult.message || "热发布成功"}
+                        description={
+                          <Text style={{ fontSize: 11, fontFamily: "monospace" }}>
+                            {publishResult.version ? `v${publishResult.version} · ` : ""}
+                            {publishResult.provenanceHash ? `Hash: ${publishResult.provenanceHash.slice(0, 16)}...` : ""}
+                          </Text>
+                        }
+                      />
+                    )}
+
+                    {!compileResult ? (
+                      <div
+                        style={{
+                          padding: 16,
+                          borderRadius: 8,
+                          border: "1px dashed var(--openarp-border)",
+                          background: "var(--openarp-surface-secondary)",
+                        }}
+                      >
+                        <Text strong style={{ fontSize: 13, display: "block", marginBottom: 8 }}>
+                          如何修改架构蓝图？
+                        </Text>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--openarp-text-secondary)" }}>
+                          <div>1. 在左侧列表或中间 <b>ER 关系图谱</b> 中点击要修改的业务表；</div>
+                          <div>2. 点击「<b>为此表添加约束</b>」或在上方命令栏输入修改意图；</div>
+                          <div>3. 点击「<b>编译差异</b>」查看 Git Diff、冲突求解与防漂移校验，通过后一键热发布。</div>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {compileResult.summary && (
+                          <Alert type="info" showIcon message={compileResult.summary} />
+                        )}
+
+                        {conflicts.length > 0 && (
+                          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                            <Text strong style={{ fontSize: 12, color: "#ef4444" }}>
+                              <WarningOutlined /> ConstraintSolver 检测到 {conflicts.length} 项冲突
+                            </Text>
+                            {conflicts.map((c, idx) => (
+                              <div
+                                key={idx}
+                                style={{
+                                  padding: 10,
+                                  borderRadius: 6,
+                                  border: "1px solid rgba(239,68,68,0.4)",
+                                  background: isDark ? "rgba(239,68,68,0.08)" : "#fef2f2",
+                                  fontSize: 11.5,
+                                }}
+                              >
+                                <div style={{ fontWeight: 600, marginBottom: 2 }}>
+                                  {c.ruleA} ⚡ {c.ruleB} ({c.conflictType})
+                                </div>
+                                <div style={{ color: "var(--openarp-text-secondary)" }}>{c.description}</div>
+                                {c.suggestedFix && (
+                                  <Button
+                                    size="small"
+                                    type="link"
+                                    style={{ padding: 0, height: "auto", marginTop: 4, fontSize: 11.5 }}
+                                    onClick={() => {
+                                      setIntentText(c.suggestedFix || "");
+                                      intentInputRef.current?.focus();
+                                    }}
+                                  >
+                                    采纳建议到命令栏 →
+                                  </Button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {driftReport && (
+                          <Alert
+                            type={hasBlockingDrift ? "error" : "success"}
+                            showIcon
+                            icon={hasBlockingDrift ? <WarningOutlined /> : <CheckCircleOutlined />}
+                            message={driftReport.summary || (hasBlockingDrift ? "SemanticDriftGuard 检测到破坏性漂移" : "SemanticDriftGuard 校验通过")}
+                          />
+                        )}
+
+                        <div
+                          style={{
+                            border: "1px solid var(--openarp-border)",
+                            borderRadius: 6,
+                            overflow: "hidden",
+                            fontFamily: "monospace",
+                            fontSize: 11.5,
+                          }}
+                        >
+                          {gitDiffLines.length === 0 ? (
+                            <div style={{ padding: 12, color: "var(--openarp-text-tertiary)" }}>
+                              无文本差异
+                            </div>
+                          ) : (
+                            gitDiffLines.map((line, i) => (
+                              <div
+                                key={i}
+                                style={{
+                                  padding: "3px 10px",
+                                  background:
+                                    line.type === "add"
+                                      ? diffColors.addBg
+                                      : line.type === "remove"
+                                        ? diffColors.removeBg
+                                        : line.type === "hunk"
+                                          ? diffColors.hunkBg
+                                          : "transparent",
+                                  color:
+                                    line.type === "add"
+                                      ? diffColors.addText
+                                      : line.type === "remove"
+                                        ? diffColors.removeText
+                                        : line.type === "hunk"
+                                          ? diffColors.hunkText
+                                          : "var(--openarp-text-primary)",
+                                  whiteSpace: "pre-wrap",
+                                  wordBreak: "break-word",
+                                }}
+                              >
+                                {line.type === "add" ? "+ " : line.type === "remove" ? "- " : ""}
+                                {line.text}
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                key: "semantic",
+                label: (
+                  <span>
+                    <ApiOutlined /> 语义 SQL 验证
+                  </span>
+                ),
+                children: (
+                  <div style={{ height: "calc(100vh - 265px)", overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+                    <Space.Compact style={{ width: "100%" }}>
+                      <Input
+                        size="small"
+                        value={semanticQuery}
+                        onChange={(e) => setSemanticQuery(e.target.value)}
+                        onPressEnter={handleSemanticAsk}
+                        placeholder="输入自然语言问题验证当前 MDL 关联路径..."
+                      />
+                      <Button
+                        size="small"
+                        type="primary"
+                        loading={askingSemantic}
+                        onClick={handleSemanticAsk}
+                      >
+                        运行探针
+                      </Button>
+                    </Space.Compact>
+
+                    {semanticResult ? (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        {semanticResult.sql && (
+                          <pre
+                            style={{
+                              margin: 0,
+                              padding: 10,
+                              borderRadius: 6,
+                              background: "var(--openarp-surface-secondary)",
+                              border: "1px solid var(--openarp-border)",
+                              fontSize: 11,
+                              overflowX: "auto",
+                            }}
+                          >
+                            {semanticResult.sql}
+                          </pre>
+                        )}
+                        {semanticResult.explanation && (
+                          <Alert type="info" showIcon message={semanticResult.explanation} />
+                        )}
+                        {Array.isArray(semanticResult.rows) && semanticResult.rows.length > 0 && (
+                          <Table
+                            size="small"
+                            pagination={{ pageSize: 5 }}
+                            dataSource={semanticResult.rows.map((r: any, idx: number) => ({ ...r, __key: idx }))}
+                            rowKey="__key"
+                            scroll={{ x: true }}
+                            columns={Object.keys(semanticResult.rows[0]).map((col) => ({
+                              title: col,
+                              dataIndex: col,
+                              key: col,
+                              ellipsis: true,
+                            }))}
+                          />
+                        )}
+                      </div>
+                    ) : (
+                      <Empty description="输入问题并点击「运行探针」验证真实 Semantic SQL 编译结果" />
+                    )}
+                  </div>
+                ),
+              },
+            ]}
+          />
+
+          {/* Pinned Publish Footer */}
+          <div
+            style={{
+              padding: "8px 12px",
+              background: "var(--openarp-surface-secondary)",
+              borderTop: "1px solid var(--openarp-border)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 8,
+              flexShrink: 0,
+            }}
+          >
+            <Text style={{ fontSize: 11, color: "var(--openarp-text-secondary)" }} ellipsis>
+              {!compileResult
+                ? "点击模型或输入意图编译差异后可热发布"
+                : conflicts.length > 0
+                  ? "⚠️ 存在冲突规则，已禁止热发布"
+                  : hasBlockingDrift
+                    ? "⚠️ 存在破坏性漂移，已禁止热发布"
+                    : "✓ 校验通过，可执行热发布"}
+            </Text>
+            <Space size={6} style={{ flexShrink: 0 }}>
+              {compileResult && (
+                <Button
+                  size="small"
+                  onClick={() => {
+                    setCompileResult(null);
+                    setPublishResult(null);
+                    setCompileError(null);
+                    setSelectedPreviewAction(null);
+                  }}
+                >
+                  清空
+                </Button>
+              )}
+              <Button
+                type="primary"
+                size="small"
+                icon={<RocketOutlined />}
+                disabled={!canPublish}
+                loading={publishing}
+                onClick={handleHotPublish}
+                style={{ borderRadius: 6, fontWeight: 600 }}
+              >
+                热发布 (Publish)
+              </Button>
+            </Space>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
