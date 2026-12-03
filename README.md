@@ -10,7 +10,7 @@
 
 [![Website](https://img.shields.io/badge/Website-openarp.io-4F46E5?logo=google-chrome&logoColor=white)](https://openarp.io)
 [![License: Apache 2.0 with Commons Clause](https://img.shields.io/badge/License-Apache%202.0%20w%2F%20Commons%20Clause-blue.svg)](LICENSE)
-[![GitHub Stars](https://img.shields.io/github/stars/zeanin/openarp?style=social)](https://github.com/zeanin/openarp)
+[![GitHub Stars](https://img.shields.io/github/stars/harnesscode/openarp?style=social)](https://github.com/harnesscode/openarp)
 [![Node.js Version](https://img.shields.io/badge/Node.js-%3E%3D20.0.0-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![pnpm Version](https://img.shields.io/badge/pnpm-%3E%3D9.0.0-F69220?logo=pnpm&logoColor=white)](https://pnpm.io)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
@@ -109,7 +109,7 @@ Enterprise policies evolve faster than release cycles. OpenARP's **Intent-to-Con
 
 ### 2. Clone & Install
 ```bash
-git clone https://github.com/zeanin/openarp.git
+git clone https://github.com/harnesscode/openarp.git
 cd openarp
 pnpm install
 ```
